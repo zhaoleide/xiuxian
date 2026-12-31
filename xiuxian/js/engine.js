@@ -285,6 +285,7 @@
         meditating: false,
         walkCycle: 0,
         moving: false,
+        anim: XX.Anim ? XX.Anim.createHeroAnimState() : null,
       };
       this.recomputeStats(false);
       this.player.hp = Math.min(this.player.maxHp, Math.max(1, p.hp || this.player.maxHp));
@@ -482,6 +483,8 @@
         facing: -1,
         walkCycle: Math.random() * 6,
         hitFlash: 0,
+        hitRecoil: 0,
+        hitRecoilDir: 1,
         state: 'idle', // idle | chase | windup | slam
         vx: 0,
         vy: 0,
@@ -631,7 +634,10 @@
       }
 
       p.attackCd = p.comboStep === 3 ? PB.ATTACK_CD * 1.25 : PB.ATTACK_CD;
-      p.attackAnim = 0.24;
+      p.attackAnim = p.comboStep === 3 ? 0.36 : 0.30;
+      if (XX.Anim && p.anim) {
+        XX.Anim.startAttackAnim(p.anim, p.comboStep, p.attackAnim, attackAngle, p.comboStep === 3 ? 280 : 145);
+      }
 
       const vfx = (this.bonuses && this.bonuses.vfx) || XX.EQUIPMENT_ITEMS.wpn_wood.vfx;
       const comboCritBonus = Math.min(0.12, this.comboHits * 0.01);
@@ -640,8 +646,8 @@
 
       // Visual slash arc + tapered weapon ribbon aligned strictly to attackAngle
       this.slashes.push({
-        x: p.x + Math.cos(attackAngle) * 34,
-        y: p.y - 42 + Math.sin(attackAngle) * 20,
+        x: p.x + Math.cos(attackAngle) * 46,
+        y: p.y - 44 + Math.sin(attackAngle) * 20,
         angle: attackAngle,
         flip: Math.cos(attackAngle) < 0,
         key: vfx.slashKey,
@@ -652,13 +658,6 @@
         maxLife: 0.22,
       });
       this._spawnRibbonArc(p.x, p.y - 44, attackAngle, p.comboStep, vfx.ribbonOuter, vfx.ribbonCore);
-
-      // Small forward lunge step along attackAngle
-      const lunge = p.comboStep === 3 ? 22 : 10;
-      const lx = p.x + Math.cos(attackAngle) * lunge;
-      const ly = p.y + Math.sin(attackAngle) * lunge * 0.72;
-      if (this.map.isWalkable(lx, p.y, 16)) p.x = lx;
-      if (this.map.isWalkable(p.x, ly, 16)) p.y = ly;
 
       // Hit cone aligned strictly with attackAngle
       let hitCount = 0;
@@ -734,6 +733,7 @@
       p.qiCd = PB.QI_CD;
       p.mp -= PB.QI_MP;
       p.attackAnim = 0.22;
+      if (XX.Anim && p.anim) XX.Anim.startCastAnim(p.anim, 0.24);
 
       const vfx = (this.bonuses && this.bonuses.vfx) || XX.EQUIPMENT_ITEMS.wpn_iron.vfx;
       const dx = this.mouseWorldX ? this.mouseWorldX - p.x : p.facing;
@@ -781,6 +781,7 @@
       p.mp -= PB.SHIELD_MP;
       p.shieldTimer = PB.SHIELD_DURATION;
       p.shieldCd = Math.max(0.85, PB.SHIELD_CD + ((this.bonuses && this.bonuses.shieldCdDelta) || 0));
+      if (XX.Anim && p.anim) XX.Anim.startCastAnim(p.anim, 0.22);
       this.audio.play('shieldOn');
       this._addFloat(p.x, p.y - 98, '玄光护体', '#78fff2', 18, -36);
     }
@@ -802,6 +803,7 @@
       p.meditating = false;
       p.mp -= PB.LOTUS_MP;
       p.lotusCd = PB.LOTUS_CD;
+      if (XX.Anim && p.anim) XX.Anim.startCastAnim(p.anim, 0.42);
 
       this.lotus = {
         x: p.x,
@@ -835,6 +837,7 @@
       p.dashCd = PB.DASH_CD;
       p.dashTimer = PB.DASH_DURATION;
       p.invulnTimer = Math.max(p.invulnTimer, PB.DASH_INVULN);
+      if (XX.Anim && p.anim) XX.Anim.punchSquash(p.anim, 1.24, 0.78);
 
       let dx = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
       let dy = (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0) - (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0);
@@ -1306,6 +1309,8 @@
       const kbMult = e.isBoss ? 0.25 : 1.0;
       e.kbVx = (e.kbVx || 0) + Math.cos(kbAng) * baseKb * kbMult;
       e.kbVy = (e.kbVy || 0) + Math.sin(kbAng) * baseKb * kbMult;
+      e.hitRecoil = e.isBoss ? 0.55 : 1.0;
+      e.hitRecoilDir = Math.cos(kbAng) >= 0 ? 1 : -1;
 
       const stag = isHeavyHit ? 0.34 : 0.20;
       e.staggerTimer = Math.max(e.staggerTimer || 0, e.isBoss ? stag * 0.35 : stag);
@@ -1543,6 +1548,7 @@
 
       p.hp = Math.max(0, p.hp - dmg);
       p.hitFlash = 0.18;
+      if (XX.Anim && p.anim) XX.Anim.punchSquash(p.anim, 1.20, 0.80);
       this.lighting.addShake(heavy ? 10 : 5);
       this._addFloat(p.x, p.y - 84, `-${dmg}`, p.shieldTimer > 0 ? '#9be8ff' : '#ff6872', heavy ? 24 : 19, -52);
 
@@ -1941,16 +1947,27 @@
         const ny = p.y + p.dashDirY * PB.DASH_SPEED * dt;
         if (this.map.isWalkable(nx, p.y, 16)) p.x = nx;
         if (this.map.isWalkable(p.x, ny, 16)) p.y = ny;
-        this.afterimages.push({
-          key: this._getHeroSpriteKey(),
-          x: p.x,
-          y: p.y,
-          flip: p.facing < 0,
-          life: 0.24,
-          maxLife: 0.24,
-          color: p.realmIndex >= 3 ? '#ffe280' : '#72f2de',
-        });
+        p._afterImgCd = (p._afterImgCd || 0) - dt;
+        if (p._afterImgCd <= 0) {
+          p._afterImgCd = 0.032;
+          const aiPose = (XX.Anim && p.anim) ? XX.Anim.getHeroRenderPose(this, false) : null;
+          this.afterimages.push({
+            key: aiPose ? aiPose.key : this._getHeroSpriteKey(),
+            x: p.x,
+            y: p.y,
+            flip: p.facing < 0,
+            offsetY: aiPose ? aiPose.offsetY : -7,
+            skewX: aiPose ? aiPose.skewX : -p.dashDirX * 0.24,
+            rotation: aiPose ? aiPose.rotation : p.dashDirX * 0.05,
+            scaleX: aiPose ? aiPose.scaleX : 1.12,
+            scaleY: aiPose ? aiPose.scaleY : 0.90,
+            life: 0.22,
+            maxLife: 0.22,
+            color: p.realmIndex >= 3 ? '#ffe280' : '#72f2de',
+          });
+        }
         p.moving = true;
+        if (XX.Anim && p.anim) XX.Anim.updateHeroAnim(dt, this, p.dashDirX, p.dashDirY);
         return;
       }
 
@@ -2003,15 +2020,19 @@
         }
       }
 
-      p.moving = Math.hypot(mx, my) > 0.05;
-      if (p.moving) {
-        p.walkCycle += dt * 9.0;
-        if (Math.abs(mx) > 0.1) p.facing = mx > 0 ? 1 : -1;
-        p.facingBack = my < -0.35;
-        const nx = p.x + mx * PB.SPEED * dt;
-        const ny = p.y + my * PB.SPEED * dt;
-        if (this.map.isWalkable(nx, p.y, 16)) p.x = nx;
-        if (this.map.isWalkable(p.x, ny, 16)) p.y = ny;
+      if (XX.Anim && p.anim) {
+        XX.Anim.updateHeroAnim(dt, this, mx, my);
+      } else {
+        p.moving = Math.hypot(mx, my) > 0.05;
+        if (p.moving) {
+          p.walkCycle += dt * 9.0;
+          if (Math.abs(mx) > 0.1) p.facing = mx > 0 ? 1 : -1;
+          p.facingBack = my < -0.35;
+          const nx = p.x + mx * PB.SPEED * dt;
+          const ny = p.y + my * PB.SPEED * dt;
+          if (this.map.isWalkable(nx, p.y, 16)) p.x = nx;
+          if (this.map.isWalkable(p.x, ny, 16)) p.y = ny;
+        }
       }
 
       // Hold-J continuous attacking
@@ -2209,6 +2230,10 @@
     }
 
     _updateEnemies(dt) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const en = this.enemies[i];
+        if (en.hitRecoil > 0) en.hitRecoil = Math.max(0, en.hitRecoil - dt * 6.5);
+      }
       if (XX.updateEnemyAI) {
         XX.updateEnemyAI(dt, this);
         if (XX.updateEnemyProjectiles) XX.updateEnemyProjectiles(dt, this);
@@ -2436,10 +2461,15 @@
     }
 
     _getHeroSpriteKey() {
+      if (XX.Anim && this.player && this.player.anim) {
+        return XX.Anim.getHeroRenderPose(this, false).key;
+      }
       const t = this._getHeroTier();
       const p = this.player;
+      if (p.meditating) return `hero_t${t}_meditate`;
+      if ((p.dashTimer || 0) > 0) return `hero_t${t}_dash`;
       if (p.attackAnim > 0) return `hero_t${t}_${p.comboStep % 2 === 0 ? 'slash_1' : 'slash_0'}`;
-      if (p.moving) return `hero_t${t}_run_${Math.floor(p.walkCycle) % 2}`;
+      if (p.moving) return `hero_t${t}_run_${Math.floor(p.walkCycle) % 4}`;
       return `hero_t${t}_${p.facingBack ? 'idle_ne' : 'idle_se'}`;
     }
 
@@ -2538,12 +2568,17 @@
       // 7. Player afterimages
       for (let i = 0; i < this.afterimages.length; i++) {
         const ai = this.afterimages[i];
-        const a = Math.max(0, ai.life / ai.maxLife) * 0.48;
+        const a = Math.max(0, ai.life / ai.maxLife) * 0.44;
         this.art.drawSprite(sctx, ai.key, ai.x - camX, ai.y - camY, PB.DRAW_H, {
           flip: ai.flip,
+          offsetY: ai.offsetY || 0,
+          skewX: ai.skewX || 0,
+          rotation: ai.rotation || 0,
+          scaleX: ai.scaleX || 1,
+          scaleY: ai.scaleY || 1,
           alpha: a,
           rimKey: this.player.realmIndex >= 3 ? 'goldRim' : 'cyanRim',
-          rimAlpha: 0.9,
+          rimAlpha: 0.55,
         });
       }
 
@@ -2932,8 +2967,13 @@
       const sx = npc.x - camX;
       const sy = npc.y - camY;
       this._drawSoftShadow(sctx, sx, sy, 34, 13, 0.38);
-      const bob = Math.sin(this.elapsed * 2.0) * 2;
-      this.art.drawSprite(sctx, npc.spriteKey, sx, sy + bob, npc.drawH, {
+      const np = XX.Anim ? XX.Anim.getNpcRenderPose(npc, this.elapsed) : { offsetY: 0, scaleX: 1, scaleY: 1, skewX: 0, rotation: 0 };
+      this.art.drawSprite(sctx, npc.spriteKey, sx, sy, npc.drawH, {
+        offsetY: np.offsetY,
+        scaleX: np.scaleX,
+        scaleY: np.scaleY,
+        skewX: np.skewX,
+        rotation: np.rotation,
         rimKey: 'cyanRim',
         rimAlpha: 0.25,
       });
@@ -2952,7 +2992,11 @@
       const sx = e.x - camX;
       const sy = e.y - camY;
       const jump = e.slamJump || 0;
-      const shScale = Math.max(0.45, 1 - jump / 110);
+      const ep = XX.Anim
+        ? XX.Anim.getEnemyRenderPose(e, this.elapsed)
+        : { offsetY: 0, scaleX: 1, scaleY: 1, skewX: 0, rotation: 0, trembleX: 0 };
+      const totalLift = jump - (ep.offsetY || 0);
+      const shScale = Math.max(0.45, 1 - totalLift / 115);
       this._drawSoftShadow(sctx, sx, sy, e.radius * 1.15 * shScale, e.radius * 0.42 * shScale, 0.42 * shScale);
 
       // Subtle crimson aura under boss feet (stronger when enraged)
@@ -2969,7 +3013,7 @@
         sctx.restore();
       }
 
-      // Avoid snake walk_0 (635px wide); use idle / walk_1 with gentle sine sway
+      // Avoid snake walk_0 (635px wide); use idle / walk_1 with smooth S-wave slither
       let key;
       if ((e.state === 'windup' || e.state === 'slam') && e.hasSlam) key = e.prefix + '_slam';
       else if (e.state === 'chase' || e.state === 'charge') {
@@ -2980,9 +3024,14 @@
       let rimKey = (e.state === 'windup' || e.enraged) ? 'crimsonRim' : (e.rimKind === 'cyan' ? 'cyanRim' : e.rimKind === 'purple' ? 'purpleRim' : null);
       if (!rimKey && e.isBoss) rimKey = 'amberRim';
 
-      this.art.drawSprite(sctx, key, sx, sy - jump, e.drawH, {
+      this.art.drawSprite(sctx, key, sx + (ep.trembleX || 0), sy - jump, e.drawH, {
         flip: e.facing < 0,
         maxW: e.type === 'snake' ? 116 : undefined,
+        offsetY: ep.offsetY,
+        scaleX: ep.scaleX,
+        scaleY: ep.scaleY,
+        skewX: ep.skewX,
+        rotation: ep.rotation,
         rimKey,
         rimAlpha: (e.state === 'windup' || e.enraged) ? 0.85 : e.isDemon ? 0.72 : 0.36,
         flash: e.hitFlash > 0 ? Math.min(1, e.hitFlash / 0.14) : 0,
@@ -3069,15 +3118,12 @@
       const p = this.player;
       const b = this.bonuses || XX.computeEquipmentBonuses(this.equipment.equipped);
       const t = this._getHeroTier();
-      const levitate = (!isPreview && p.meditating) ? (16 + Math.sin(this.elapsed * 2.4) * 3.5) : 0;
-      const bob = isPreview
-        ? Math.sin(this.elapsed * 2.5) * 3
-        : levitate > 0
-        ? -levitate
-        : p.moving
-        ? Math.abs(Math.sin(p.walkCycle * 1.1)) * -4
-        : Math.sin(this.elapsed * 2.6) * 2.5;
-      const drawH = PB.DRAW_H * scale;
+      const pose = XX.Anim
+        ? XX.Anim.getHeroRenderPose(this, isPreview)
+        : { key: isPreview ? `hero_t${t}_idle_se` : this._getHeroSpriteKey(), drawH: PB.DRAW_H, offsetY: 0, scaleX: 1, scaleY: 1, skewX: 0, rotation: 0, flip: isPreview ? false : p.facing < 0, flipScaleX: 1 };
+      const bob = (pose.offsetY || 0) * scale;
+      const levitate = (!isPreview && p.meditating) ? Math.max(0, -pose.offsetY) : 0;
+      const drawH = (pose.drawH || PB.DRAW_H) * scale;
 
       // 1. Ground realm aura rings (0=none, 1=faint cyan, 2=bright cyan, 3=gold+cyan dual!)
       if (p.realmIndex >= 1 || isPreview) {
@@ -3127,7 +3173,7 @@
       }
 
       // 1b. Levitating meditation glowing foot halo
-      if (levitate > 0) {
+      if (levitate > 0.5) {
         const medKey = p.realmIndex >= 3 ? 'vfx_aura_gold' : 'vfx_aura_cyan';
         const medSpr = this.art.get(medKey);
         const pulse = 0.78 + Math.sin(this.elapsed * 3.8) * 0.22;
@@ -3152,8 +3198,9 @@
         }
       }
 
-      // 2. Soft contact shadow (shrinks subtly while levitating)
-      const shScale = Math.max(0.65, 1 - levitate * 0.012);
+      // 2. Soft contact shadow (scales cleanly with jump/levitation height)
+      const lift = Math.max(0, -(pose.offsetY || 0));
+      const shScale = Math.max(0.62, 1 - lift * 0.015);
       this._drawSoftShadow(sctx, sx, sy, 32 * scale * shScale, 12 * scale * shScale, 0.42 * shScale);
 
       // 3. Back-orbiting Relic (bagua / lotus_wheel)
@@ -3174,6 +3221,11 @@
           ectx.stroke();
           ectx.restore();
         }
+      }
+
+      // 3b. Trailing Verlet silk ribbons behind hero (drawn in world space!)
+      if (!isPreview && XX.Anim && XX.Anim.drawHeroSilkRibbons) {
+        XX.Anim.drawHeroSilkRibbons(sctx, ectx, p.x - sx, p.y - sy, this, false);
       }
 
       // 4. Static preview flying sword(s) behind hero ONLY inside C drawer preview
@@ -3202,14 +3254,19 @@
         }
       }
 
-      // 5. Female Protagonist Sprite with baked robe tint + rim + hit flash
-      const key = isPreview ? `hero_t${t}_idle_se` : this._getHeroSpriteKey();
+      // 5. Female Protagonist Sprite with full foot-pivoted procedural pose + robe tint/rim/flash
       const nearFire = !isPreview && this.map && this.map.campfire && dist(p.x, p.y, this.map.campfire.x, this.map.campfire.y) < 280;
       const rimKey = (b.robe && b.robe.rimKey) || (nearFire ? 'amberRim' : null);
       const rimAlpha = (b.robe && b.robe.rimAlpha) || (nearFire ? 0.45 : 0);
 
-      this.art.drawSprite(sctx, key, sx, sy + bob, drawH, {
-        flip: isPreview ? false : p.facing < 0,
+      this.art.drawSprite(sctx, pose.key, sx, sy, drawH, {
+        flip: pose.flip,
+        offsetY: bob,
+        scaleX: pose.scaleX,
+        scaleY: pose.scaleY,
+        flipScaleX: pose.flipScaleX,
+        skewX: pose.skewX,
+        rotation: pose.rotation,
         tintKey: b.robe && b.robe.tintKey,
         rimKey,
         rimAlpha,

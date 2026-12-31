@@ -47,7 +47,7 @@
   ];
 
   for (let t = 0; t < 4; t++) {
-    for (const f of ['idle_se', 'idle_ne', 'run_0', 'run_1', 'slash_0', 'slash_1']) {
+    for (const f of ['idle_se', 'idle_ne', 'run_0', 'run_1', 'run_2', 'run_3', 'slash_0', 'slash_1', 'meditate', 'dash']) {
       ASSET_LIST.push(`hero_t${t}_${f}`);
     }
   }
@@ -458,9 +458,12 @@
       const dy = -dh * anchorY;
 
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(x, y + (o.offsetY || 0));
       if (o.rotation) ctx.rotate(o.rotation);
-      if (o.scaleX || o.scaleY) ctx.scale(o.scaleX || 1, o.scaleY || 1);
+      if (o.skewX) ctx.transform(1, 0, o.skewX, 1, 0, 0);
+      const sx = (o.scaleX == null ? 1 : o.scaleX) * (o.flipScaleX == null ? 1 : o.flipScaleX);
+      const sy = o.scaleY == null ? 1 : o.scaleY;
+      if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
       if (o.alpha != null) ctx.globalAlpha *= o.alpha;
 
       ctx.drawImage(src, dx, dy, dw, dh);
@@ -470,21 +473,21 @@
         if (o.tintKey && mSet[o.tintKey]) {
           ctx.save();
           ctx.globalCompositeOperation = 'source-over';
-          ctx.globalAlpha = o.tintAlpha == null ? 0.78 : o.tintAlpha;
+          ctx.globalAlpha *= o.tintAlpha == null ? 0.78 : o.tintAlpha;
           ctx.drawImage(mSet[o.tintKey], dx, dy, dw, dh);
           ctx.restore();
         }
         if (o.rimKey && mSet[o.rimKey]) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = o.rimAlpha == null ? 0.55 : o.rimAlpha;
+          ctx.globalAlpha *= o.rimAlpha == null ? 0.55 : o.rimAlpha;
           ctx.drawImage(mSet[o.rimKey], dx, dy, dw, dh);
           ctx.restore();
         }
         if (o.flash > 0.01 && mSet.white) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = Math.min(1, o.flash);
+          ctx.globalAlpha *= Math.min(1, o.flash);
           ctx.drawImage(mSet.white, dx, dy, dw, dh);
           ctx.restore();
         }

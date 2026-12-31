@@ -611,13 +611,97 @@ if (!fs.existsSync(path.join(JS_DIR, 'quests_drops.js'))) {
   });
 }
 
-// --- 6. Asset completeness (88 .webp, 0 .png) & 2x hero resolution ---
-test('Asset completeness (88 .webp, 0 .png) and 2x hero frame resolution (>=280px)', () => {
+// --- 6. anim.js procedural animation unit test ---
+if (fs.existsSync(path.join(JS_DIR, 'anim.js'))) {
+  const { sandbox: animBox } = makeSandbox();
+  loadScripts(animBox, ['constants.js', 'maps.js', 'anim.js']);
+  const AN = animBox.XiuxianGame.Anim;
+
+  test('anim.js inertia, 4-frame stride alternation, turn-squash, 3-phase attack, meditate, and enemy archetypes', () => {
+    const map = animBox.XiuxianGame.createMap('mortal_valley');
+    const eng = {
+      map,
+      mapId: 'mortal_valley',
+      elapsed: 0,
+      particles: [],
+      player: {
+        x: map.playerSpawn.x,
+        y: map.playerSpawn.y,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        facingBack: false,
+        moving: false,
+        meditating: false,
+        dashTimer: 0,
+        dashDirX: 1,
+        dashDirY: 0,
+        walkCycle: 0,
+        anim: AN.createHeroAnimState(),
+      },
+      _getHeroTier: () => 2,
+    };
+
+    // A. Planted idle (offsetY strictly 0)
+    const idlePose = AN.getHeroRenderPose(eng, false);
+    assert.equal(idlePose.offsetY, 0, 'Idle hero feet must stay planted at offsetY=0');
+    assert.equal(idlePose.key, 'hero_t2_idle_se');
+
+    // B. Smooth acceleration + 4-frame run alternation
+    const runKeys = new Set();
+    let vFirst = 0;
+    for (let i = 0; i < 60; i++) {
+      eng.elapsed += 0.02;
+      AN.updateHeroAnim(0.02, eng, 1, 0);
+      if (i === 0) vFirst = eng.player.anim.vx;
+      runKeys.add(AN.getHeroRenderPose(eng, false).key);
+    }
+    assert.ok(vFirst > 0 && vFirst < 100, `Expected smooth acceleration on first tick, got vx=${vFirst}`);
+    for (const k of ['hero_t2_run_0', 'hero_t2_run_1', 'hero_t2_run_2', 'hero_t2_run_3']) {
+      assert.ok(runKeys.has(k), `Expected 4-frame run cycle to visit ${k}, got ${[...runKeys].join(',')}`);
+    }
+
+    // C. Turn squash when flipping direction
+    eng.player.facing = -1;
+    AN.updateHeroAnim(0.02, eng, -1, 0);
+    assert.ok(eng.player.anim.turnScaleX < 1, `Expected turn-squash (<1), got ${eng.player.anim.turnScaleX}`);
+
+    // D. 3-phase attack (anticipation slash_0 -> snap slash_1 + lunge velocity)
+    AN.startAttackAnim(eng.player.anim, 1, 0.30, 0, 160);
+    assert.ok(eng.player.anim.lungeVx > 100, 'Attack should apply forward lunge velocity');
+    const atkAntic = AN.getHeroRenderPose(eng, false);
+    assert.equal(atkAntic.key, 'hero_t2_slash_0');
+    AN.updateHeroAnim(0.10, eng, 0, 0);
+    const atkSnap = AN.getHeroRenderPose(eng, false);
+    assert.equal(atkSnap.key, 'hero_t2_slash_1');
+
+    // E. Seated meditation pose & blend
+    eng.player.anim.atkDur = 0;
+    eng.player.meditating = true;
+    for (let i = 0; i < 30; i++) AN.updateHeroAnim(0.02, eng, 0, 0);
+    const medPose = AN.getHeroRenderPose(eng, false);
+    assert.equal(medPose.key, 'hero_t2_meditate');
+    assert.ok(medPose.offsetY < -10, `Expected levitating meditation offsetY < -10, got ${medPose.offsetY}`);
+
+    // F. Enemy archetype poses (gallop/slither/hover/recoil)
+    const snakePose = AN.getEnemyRenderPose({ id: 1, type: 'snake', state: 'chase', walkCycle: 1, facing: 1 }, 0.4);
+    assert.ok(Math.abs(snakePose.skewX) > 0.01, 'Snake should show S-wave slither skew');
+    const demonPose = AN.getEnemyRenderPose({ id: 2, type: 'demon', state: 'idle', walkCycle: 0, facing: 1 }, 0.4);
+    assert.ok(demonPose.offsetY < -8, 'Demon should hover above ground');
+    const wolfRecoil = AN.getEnemyRenderPose({ id: 3, type: 'boss_wolf', state: 'chase', walkCycle: 1, facing: 1, hitRecoil: 1, hitRecoilDir: -1 }, 0.2);
+    assert.ok(Math.abs(wolfRecoil.rotation) > 0.05, 'Hit recoil should tilt enemy');
+    const npcPose = AN.getNpcRenderPose({ x: 580, y: 470 }, 1.2);
+    assert.equal(npcPose.offsetY, 0, 'NPC feet must stay planted');
+  });
+}
+
+// --- 7. Asset completeness (104 .webp, 0 .png) & 2x hero resolution ---
+test('Asset completeness (104 .webp, 0 .png) and 2x hero frame resolution', () => {
   const dirEntries = fs.readdirSync(ASSETS_DIR);
   const pngFiles = dirEntries.filter((f) => f.toLowerCase().endsWith('.png'));
   const webpFiles = dirEntries.filter((f) => f.toLowerCase().endsWith('.webp'));
   assert.equal(pngFiles.length, 0, `Expected 0 .png files in assets/, found: ${pngFiles.slice(0, 10).join(', ')}`);
-  assert.equal(webpFiles.length, 88, `Expected 88 .webp files in assets/, found ${webpFiles.length}`);
+  assert.equal(webpFiles.length, 104, `Expected 104 .webp files in assets/, found ${webpFiles.length}`);
 
   const required = [
     'map_mortal_valley.webp', 'map_qingyun_sect.webp',
@@ -632,12 +716,16 @@ test('Asset completeness (88 .webp, 0 .png) and 2x hero frame resolution (>=280p
     'vfx_spirit_sword.webp', 'vfx_impact_flare.webp', 'vfx_boss_crater.webp',
   ];
   for (let t = 0; t < 4; t++) {
-    for (const f of ['idle_se', 'idle_ne', 'run_0', 'run_1', 'slash_0', 'slash_1']) {
+    for (const f of ['idle_se', 'idle_ne', 'run_0', 'run_1', 'run_2', 'run_3', 'slash_0', 'slash_1', 'dash']) {
       const name = `hero_t${t}_${f}.webp`;
       required.push(name);
       const sz = readWebpSize(path.join(ASSETS_DIR, name));
       assert.ok(sz.h >= 280, `Hero sprite ${name} height ${sz.h} < 280`);
     }
+    const med = `hero_t${t}_meditate.webp`;
+    required.push(med);
+    const msz = readWebpSize(path.join(ASSETS_DIR, med));
+    assert.ok(msz.h >= 200, `Hero meditate sprite ${med} height ${msz.h} < 200`);
   }
   for (const m of ['boar', 'fox', 'snake', 'golem', 'crow', 'rogue', 'demon']) {
     for (const f of ['idle', 'walk_0', 'walk_1']) required.push(`enemy_${m}_${f}.webp`);
@@ -645,7 +733,7 @@ test('Asset completeness (88 .webp, 0 .png) and 2x hero frame resolution (>=280p
   for (const b of ['wolf', 'ghost']) {
     for (const f of ['idle', 'walk_0', 'walk_1', 'slam']) required.push(`boss_${b}_${f}.webp`);
   }
-  assert.equal(required.length, 88, 'Required asset manifest should total 88');
+  assert.equal(required.length, 104, 'Required asset manifest should total 104');
   for (const f of required) {
     assert.ok(fs.existsSync(path.join(ASSETS_DIR, f)), `Missing asset: ${f}`);
     readWebpSize(path.join(ASSETS_DIR, f));
