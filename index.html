@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SUPER STORYBOOK BROS. 1-1 — HD Edition</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="cabinet">
+    <div class="screen-shell">
+      <div class="viewport" id="viewport">
+        <canvas id="gameCanvas" width="1200" height="720" aria-label="Super Storybook Bros HD Game Canvas"></canvas>
+      </div>
+    </div>
+
+    <footer class="toolbar" aria-label="游戏控制栏">
+      <div class="btn-group">
+        <button type="button" class="tool-btn" id="btnMute" title="静音切换 (M)" aria-pressed="false">
+          <span class="btn-icon" aria-hidden="true">♪</span>
+          <span class="btn-label">音效: 开</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnPause" title="暂停/继续 (P / Esc)" aria-pressed="false">
+          <span class="btn-icon" aria-hidden="true">❚❚</span>
+          <span class="btn-label">暂停</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnRestart" title="重新开始 (R)">
+          <span class="btn-icon" aria-hidden="true">↻</span>
+          <span class="btn-label">重开</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnFx" title="光影与氛围特效开关" aria-pressed="true">
+          <span class="btn-icon" aria-hidden="true">✦</span>
+          <span class="btn-label">光影特效: 开</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnTouch" title="虚拟手柄开关" aria-pressed="false">
+          <span class="btn-icon" aria-hidden="true">✚</span>
+          <span class="btn-label">手柄</span>
+        </button>
+      </div>
+      <div class="key-hints" aria-hidden="true">
+        <span><kbd>←</kbd><kbd>→</kbd> 移动</span>
+        <span><kbd>↓</kbd> 下蹲/进管</span>
+        <span><kbd>空格</kbd>/<kbd>W</kbd>/<kbd>K</kbd> 跳跃</span>
+        <span><kbd>Shift</kbd>/<kbd>J</kbd> 加速/火球</span>
+        <span><kbd>P</kbd> 暂停</span>
+      </div>
+    </footer>
+
+    <section class="touch-controls" id="touchControls" aria-label="虚拟按键">
+      <div class="dpad">
+        <button type="button" class="pad-btn pad-left" data-key="left" aria-label="向左">◀</button>
+        <button type="button" class="pad-btn pad-down" data-key="down" aria-label="向下">▼</button>
+        <button type="button" class="pad-btn pad-right" data-key="right" aria-label="向右">▶</button>
+      </div>
+      <div class="action-pad">
+        <button type="button" class="act-btn act-b" data-key="run" aria-label="加速或发射火球">
+          <span>B</span>
+          <small>跑/火</small>
+        </button>
+        <button type="button" class="act-btn act-a" data-key="jump" aria-label="跳跃">
+          <span>A</span>
+          <small>跳</small>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script defer src="js/constants.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/sprites.js"></script>
+  <script defer src="js/lighting.js"></script>
+  <script defer src="js/level.js"></script>
+  <script defer src="js/entities.js"></script>
+  <script defer src="js/input.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
