@@ -1292,6 +1292,20 @@
         this.triggerQiWave();
         return;
       }
+      const sx = worldX - this.camX;
+      const sy = worldY - this.camY;
+      if (
+        button === 0 &&
+        !this.tribulation.isActive() &&
+        XX.canBreakthroughMajor(this.player.realmIndex, this.player.subLevel, this.player.xp) &&
+        sx >= CANVAS_W * 0.5 - 125 &&
+        sx <= CANVAS_W * 0.5 + 125 &&
+        sy >= 16 &&
+        sy <= 60
+      ) {
+        this.triggerTribulation();
+        return;
+      }
       // Check if clicking an enemy
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
