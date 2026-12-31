@@ -74,6 +74,8 @@
       this.bonuses = null;
 
       this.enemies = [];
+      this.enemyProjectiles = [];
+      this.lootDrops = [];
       this.respawnQueue = [];
       this.herbs = [];
       this.projectiles = [];
@@ -84,6 +86,14 @@
       this.souls = [];
       this.decals = [];
       this.floats = [];
+      this.clickRipples = [];
+      this.swordAgents = [];
+      this.lightningChains = [];
+      this.baguaFlash = 0;
+      this.relicProcTimer = 3.5;
+      this.swordAutoTimer = 2.6;
+      this.comboHits = 0;
+      this.comboResetTimer = 0;
       this.lotus = null;
       this.ascendPillarTimer = 0;
       this.ascendPillarColor = '#ffe280';
@@ -99,8 +109,12 @@
       this.keys = {};
       this.movePath = [];
       this.targetEnemyId = null;
+      this.inputBuffer = { action: null, timer: 0 };
+      this.mouseScreenX = 0;
+      this.mouseScreenY = 0;
       this.mouseWorldX = 0;
       this.mouseWorldY = 0;
+      this._actionRects = [];
       this.nextEntityId = 1;
 
       this.tribulation = new XX.TribulationController({
@@ -193,12 +207,22 @@
     }
 
     async init(onProgress) {
-      await this.art.loadAll(onProgress);
+      if (this.art.loadCore) {
+        await this.art.loadCore(onProgress);
+      } else {
+        await this.art.loadAll(onProgress);
+      }
       const loaded = this.saveMgr.load();
       if (loaded.corrupt) {
         this.toast('存档异常已备份，已载入新存档', '#ffaa55');
       } else if (loaded.ok && loaded.data) {
         this.applySaveData(loaded.data);
+      }
+      if (this.art.ensureMapAssets) {
+        this.art.ensureMapAssets(this.mapId);
+      }
+      if (this.art.loadDeferred) {
+        this.art.loadDeferred();
       }
       this._applyGfxMode();
       this.onStateChange(this.state);
@@ -217,6 +241,12 @@
       this.equipment = JSON.parse(JSON.stringify(data.equipment));
       this.inventory = JSON.parse(JSON.stringify(data.inventory));
       this.progress = JSON.parse(JSON.stringify(data.progress));
+      this.comboHits = 0;
+      this.comboResetTimer = 0;
+      this.inputBuffer = { action: null, timer: 0 };
+      this.baguaFlash = 0;
+      this.relicProcTimer = 3.5;
+      this.swordAutoTimer = 2.6;
 
       const p = data.player;
       this.player = {
@@ -260,6 +290,7 @@
       this.player.hp = Math.min(this.player.maxHp, Math.max(1, p.hp || this.player.maxHp));
       this.player.mp = Math.min(this.player.maxMp, Math.max(0, p.mp || this.player.maxMp));
       this.loadMap(this.mapId, { x: p.x, y: p.y });
+      this._syncSwordAgents();
       this._applyGfxMode();
     }
 
@@ -354,6 +385,7 @@
         this.player.hp = Math.min(this.player.maxHp, this.player.hp);
         this.player.mp = Math.min(this.player.maxMp, this.player.mp);
       }
+      if (this.swordAgents) this._syncSwordAgents();
     }
 
     loadMap(mapId, spawnPos) {
@@ -367,15 +399,24 @@
       this.movePath = [];
       this.targetEnemyId = null;
       this.projectiles = [];
+      this.enemyProjectiles = [];
+      this.lootDrops = [];
+      this.clickRipples = [];
+      this.lightningChains = [];
       this.slashes = [];
       this.ribbons = [];
       this.particles = [];
       this.afterimages = [];
       this.souls = [];
       this.decals = [];
+      this.swordAgents = [];
       this.lotus = null;
       this.respawnQueue = [];
       this.enemies = [];
+
+      if (this.art && this.art.coreReady && this.art.ensureMapAssets) {
+        this.art.ensureMapAssets(mapId);
+      }
 
       // Spawn herbs
       this.herbs = this.map.herbs.map((h) => ({
@@ -401,6 +442,7 @@
         this._spawnEnemy(bDef.type, bDef.x, bDef.y, bDef.type);
       }
 
+      this._syncSwordAgents();
       this._snapCamera();
     }
 
@@ -443,6 +485,20 @@
         state: 'idle', // idle | chase | windup | slam
         vx: 0,
         vy: 0,
+        kbVx: 0,
+        kbVy: 0,
+        staggerTimer: 0,
+        patrolAngle: Math.random() * 6.28,
+        patrolTimer: 1 + Math.random() * 2,
+        aiCooldown: 0.8,
+        aiPattern: 'idle',
+        chargeDirX: 0,
+        chargeDirY: 0,
+        chargeTimer: 0,
+        telegraph: null,
+        enraged: false,
+        realmLabel: cfg.realmLabel || '妖兽',
+        aiStyle: cfg.aiStyle || 'melee',
         drops: cfg.drops || [],
         guaranteedDrops: cfg.guaranteedDrops || [],
         respawnCd: cfg.respawnCd || 28,
@@ -450,6 +506,10 @@
       };
       this.enemies.push(ent);
       return ent;
+    }
+
+    triggerEnemyHit(dmg, heavy, srcX, srcY) {
+      this._damagePlayer(dmg, heavy, srcX, srcY);
     }
 
     _snapCamera() {
@@ -494,18 +554,57 @@
       this.onToast(text, color || '#ffe280');
     }
 
+    _bufferAction(action) {
+      this.inputBuffer.action = action;
+      this.inputBuffer.timer = 0.14;
+    }
+
+    _findBestAutoTarget(reach) {
+      const p = this.player;
+      const inTrib = this.tribulation.isActive() && this.tribulation.config && this.tribulation.config.waves > 0;
+      if (this.targetEnemyId) {
+        const te = this.enemies.find((e) => e.id === this.targetEnemyId);
+        if (te && (!inTrib || te.isDemon) && dist(p.x, p.y, te.x, te.y) <= reach + 95 + te.radius) {
+          return te;
+        }
+      }
+      let best = null;
+      let bestScore = Infinity;
+      const maxRange = reach + 95;
+      const mDx = this.mouseWorldX ? this.mouseWorldX - p.x : p.facing;
+      const mDy = this.mouseWorldY ? this.mouseWorldY - (p.y - 24) : 0;
+      const mLen = Math.hypot(mDx, mDy);
+      const useMouse = mLen > 32 && mLen < 520;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (inTrib && !e.isDemon) continue;
+        const d = dist(p.x, p.y, e.x, e.y);
+        if (d > maxRange + e.radius) continue;
+        const ex = (e.x - p.x) / Math.max(1, d);
+        const ey = (e.y - p.y) / Math.max(1, d);
+        let alignBonus = ex * p.facing * 44;
+        if (useMouse) {
+          alignBonus += (ex * (mDx / mLen) + ey * (mDy / mLen)) * 22;
+        }
+        const score = d - alignBonus;
+        if (score < bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      return best;
+    }
+
     // --- Public UI/Input Actions ---
     triggerAttack(aimEnemy) {
       if (this.state !== STATES.PLAYING || this.defeatTimer > 0) return;
       const p = this.player;
-      if (p.attackCd > 0) return;
+      if (p.attackCd > 0) {
+        this._bufferAction('attack');
+        return;
+      }
       this.audio.unlock();
       p.meditating = false;
-
-      if (aimEnemy) {
-        p.facing = aimEnemy.x >= p.x ? 1 : -1;
-        p.facingBack = aimEnemy.y < p.y - 24;
-      }
 
       const skills = XX.getUnlockedSkills(p.realmIndex, p.subLevel);
       if (skills.combo3) {
@@ -516,48 +615,77 @@
         p.comboTimer = 0;
       }
 
+      const reach = p.comboStep === 3 ? 132 : 108;
+      const lockTarget = aimEnemy || this._findBestAutoTarget(reach);
+
+      // Compute one unified angle for facing, slash visual, ribbon arc, lunge, and hit cone
+      let attackAngle;
+      if (lockTarget) {
+        const dx = lockTarget.x - p.x;
+        const dy = (lockTarget.y - 16) - (p.y - 16);
+        attackAngle = Math.atan2(dy, dx);
+        if (Math.abs(dx) > 4) p.facing = dx >= 0 ? 1 : -1;
+        p.facingBack = dy < -24 && Math.sin(attackAngle) < -0.45;
+      } else {
+        attackAngle = p.facingBack ? -Math.PI * 0.45 : (p.facing > 0 ? 0 : Math.PI);
+      }
+
       p.attackCd = p.comboStep === 3 ? PB.ATTACK_CD * 1.25 : PB.ATTACK_CD;
       p.attackAnim = 0.24;
 
       const vfx = (this.bonuses && this.bonuses.vfx) || XX.EQUIPMENT_ITEMS.wpn_wood.vfx;
-      const isCrit = Math.random() < (0.08 + (this.bonuses.critPct || 0)) || p.comboStep === 3;
-      const reach = p.comboStep === 3 ? 132 : 108;
-      const angle = p.facingBack ? -Math.PI * 0.45 : (p.facing > 0 ? 0 : Math.PI);
+      const comboCritBonus = Math.min(0.12, this.comboHits * 0.01);
+      const isCrit = Math.random() < (0.08 + ((this.bonuses && this.bonuses.critPct) || 0) + comboCritBonus) || p.comboStep === 3;
+      const palette = vfx.palette || 'cyan';
 
-      // Visual slash arc + tapered weapon ribbon
+      // Visual slash arc + tapered weapon ribbon aligned strictly to attackAngle
       this.slashes.push({
-        x: p.x + p.facing * 32,
-        y: p.y - 42,
-        angle,
-        flip: p.facing < 0,
+        x: p.x + Math.cos(attackAngle) * 34,
+        y: p.y - 42 + Math.sin(attackAngle) * 20,
+        angle: attackAngle,
+        flip: Math.cos(attackAngle) < 0,
         key: vfx.slashKey,
+        palette,
         color: vfx.slashColor,
         size: p.comboStep === 3 ? 156 : 122,
         life: 0.22,
         maxLife: 0.22,
       });
-      this._spawnRibbonArc(p.x, p.y - 44, p.facing, p.comboStep, vfx.ribbonOuter, vfx.ribbonCore);
+      this._spawnRibbonArc(p.x, p.y - 44, attackAngle, p.comboStep, vfx.ribbonOuter, vfx.ribbonCore);
 
-      // Small forward lunge step
-      const lx = p.x + p.facing * (p.comboStep === 3 ? 22 : 10);
+      // Small forward lunge step along attackAngle
+      const lunge = p.comboStep === 3 ? 22 : 10;
+      const lx = p.x + Math.cos(attackAngle) * lunge;
+      const ly = p.y + Math.sin(attackAngle) * lunge * 0.72;
       if (this.map.isWalkable(lx, p.y, 16)) p.x = lx;
+      if (this.map.isWalkable(p.x, ly, 16)) p.y = ly;
 
-      // Hit check
+      // Hit cone aligned strictly with attackAngle
       let hitCount = 0;
       const mult = p.comboStep === 3 ? 1.55 : p.comboStep === 2 ? 1.18 : 1.0;
+      const coneCos = p.comboStep === 3 ? -0.15 : 0.1;
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const e = this.enemies[i];
         const d = dist(p.x, p.y, e.x, e.y);
         if (d > reach + e.radius) continue;
-        const dirOk = (e.x - p.x) * p.facing >= -42;
-        if (!dirOk && d > 58) continue;
+        const ea = Math.atan2(e.y - p.y, e.x - p.x);
+        const dot = Math.cos(ea - attackAngle);
+        if (dot < coneCos && d > 58 + e.radius * 0.4) continue;
         let dmg = Math.round(p.atk * mult * (isCrit ? 1.55 : 1.0));
         if (e.isDemon && this.bonuses.demonDamageBonusPct) {
           dmg = Math.round(dmg * (1 + this.bonuses.demonDamageBonusPct));
         }
-        this._damageEnemy(e, dmg, isCrit, vfx.sparkColor);
+        this._damageEnemy(e, dmg, isCrit, vfx.sparkColor, {
+          isHeavy: isCrit || p.comboStep === 3,
+          srcX: p.x,
+          srcY: p.y,
+          kbForce: p.comboStep === 3 ? 215 : 120,
+        });
         hitCount += 1;
       }
+
+      // Send idle flying sword(s) darting toward nearby target on attack
+      this._triggerSwordDarts(lockTarget, 0.35);
 
       if (hitCount > 0) {
         this.audio.play(isCrit ? 'slashCrit' : 'hit');
@@ -574,11 +702,12 @@
       }
     }
 
-    _spawnRibbonArc(cx, cy, facing, step, outerCol, coreCol) {
+    _spawnRibbonArc(cx, cy, centerAngle, step, outerCol, coreCol) {
       const pts = [];
       const radius = step === 3 ? 78 : 62;
-      const startA = facing > 0 ? (step % 2 === 0 ? 1.05 : -1.15) : (step % 2 === 0 ? 2.1 : 4.2);
-      const endA = facing > 0 ? (step % 2 === 0 ? -1.1 : 1.15) : (step % 2 === 0 ? 4.25 : 2.05);
+      const span = step === 3 ? 1.32 : 1.08;
+      const startA = step % 2 === 0 ? centerAngle + span : centerAngle - span;
+      const endA = step % 2 === 0 ? centerAngle - span : centerAngle + span;
       for (let i = 0; i <= 10; i++) {
         const t = i / 10;
         const a = startA + (endA - startA) * t;
@@ -595,7 +724,11 @@
         this.toast('筑基期解锁「青霜剑气」', '#ffb866');
         return;
       }
-      if (p.qiCd > 0 || p.mp < PB.QI_MP) return;
+      if (p.qiCd > 0) {
+        if (p.mp >= PB.QI_MP) this._bufferAction('qi');
+        return;
+      }
+      if (p.mp < PB.QI_MP) return;
       this.audio.unlock();
       p.meditating = false;
       p.qiCd = PB.QI_CD;
@@ -618,6 +751,7 @@
         vy: Math.sin(ang) * 620,
         angle: ang,
         dmg,
+        palette: vfx.palette || 'cyan',
         outerCol: vfx.ribbonOuter,
         coreCol: vfx.ribbonCore,
         sparkCol: vfx.sparkColor,
@@ -625,6 +759,7 @@
         hitIds: new Set(),
         life: 0.95,
       });
+      this._triggerSwordDarts(this._findBestAutoTarget(240), 0.35);
       this.audio.play('qiWave');
     }
 
@@ -636,7 +771,11 @@
         this.toast('炼气五层解锁「玄光护体盾」', '#ffb866');
         return;
       }
-      if (p.shieldCd > 0 || p.mp < PB.SHIELD_MP) return;
+      if (p.shieldCd > 0) {
+        if (p.mp >= PB.SHIELD_MP) this._bufferAction('shield');
+        return;
+      }
+      if (p.mp < PB.SHIELD_MP) return;
       this.audio.unlock();
       p.meditating = false;
       p.mp -= PB.SHIELD_MP;
@@ -654,7 +793,11 @@
         this.toast('金丹期解锁「金莲万剑阵」', '#ffb866');
         return;
       }
-      if (p.lotusCd > 0 || p.mp < PB.LOTUS_MP || this.lotus) return;
+      if (p.lotusCd > 0) {
+        if (p.mp >= PB.LOTUS_MP && !this.lotus) this._bufferAction('lotus');
+        return;
+      }
+      if (p.mp < PB.LOTUS_MP || this.lotus) return;
       this.audio.unlock();
       p.meditating = false;
       p.mp -= PB.LOTUS_MP;
@@ -681,7 +824,11 @@
     triggerDash() {
       if (this.state !== STATES.PLAYING || this.defeatTimer > 0) return;
       const p = this.player;
-      if (p.dashCd > 0 || p.mp < PB.DASH_MP) return;
+      if (p.dashCd > 0) {
+        if (p.mp >= PB.DASH_MP) this._bufferAction('dash');
+        return;
+      }
+      if (p.mp < PB.DASH_MP) return;
       this.audio.unlock();
       p.meditating = false;
       p.mp -= PB.DASH_MP;
@@ -1059,12 +1206,22 @@
       this.hitstop = Math.max(this.hitstop, 0.06);
       this.lighting.punchZoom(1.055);
       this._addWave(p.x, p.y - 18, 320, 0.45, 0.042, 0.65);
+      if (this.bonuses && this.bonuses.relic && this.bonuses.relic.id === 'relic_bagua') {
+        this.baguaFlash = 0.48;
+        this._spawnSparks(p.x, p.y - 46, 12, '#ffe074');
+      }
       if (skills.shieldDeflect) {
         p.mp = Math.min(p.maxMp, p.mp + PB.SHIELD_DEFLECT_MP);
         const blast = Math.round(p.atk * 1.5);
         for (let i = this.enemies.length - 1; i >= 0; i--) {
           if (dist(p.x, p.y, this.enemies[i].x, this.enemies[i].y) <= PB.SHIELD_DEFLECT_RADIUS) {
-            this._damageEnemy(this.enemies[i], blast, true, '#78fff2');
+            this._damageEnemy(this.enemies[i], blast, true, '#78fff2', {
+              isHeavy: true,
+              interrupt: true,
+              srcX: p.x,
+              srcY: p.y,
+              kbForce: 260,
+            });
           }
         }
         this._addFloat(p.x, p.y - 115, `反震波 +${PB.SHIELD_DEFLECT_MP}灵`, '#78fff2', 20, -52);
@@ -1127,9 +1284,40 @@
       this._saveNow(true);
     }
 
-    _damageEnemy(e, dmg, isCrit, sparkColor) {
+    _damageEnemy(e, dmg, isCrit, sparkColor, opts) {
+      const o = opts || {};
       e.hp -= dmg;
       e.hitFlash = 0.14;
+
+      // Combo tracking & milestone audio (+1% crit per hit up to +12%)
+      this.comboHits += 1;
+      this.comboResetTimer = 3.2;
+      if (this.comboHits % 10 === 0) {
+        this.audio.play('comboMilestone');
+        this._addFloat(this.player.x, this.player.y - 118, `${this.comboHits} 连击!`, '#ffe668', 22, -48);
+      }
+
+      // Knockback (weaker on bosses) & stagger / non-boss windup interrupt
+      const sx = o.srcX != null ? o.srcX : this.player.x;
+      const sy = o.srcY != null ? o.srcY : this.player.y;
+      const kbAng = Math.atan2(e.y - sy, e.x - sx);
+      const isHeavyHit = Boolean(isCrit || o.isHeavy);
+      const baseKb = o.kbForce != null ? o.kbForce : (isHeavyHit ? 190 : 115);
+      const kbMult = e.isBoss ? 0.25 : 1.0;
+      e.kbVx = (e.kbVx || 0) + Math.cos(kbAng) * baseKb * kbMult;
+      e.kbVy = (e.kbVy || 0) + Math.sin(kbAng) * baseKb * kbMult;
+
+      const stag = isHeavyHit ? 0.34 : 0.20;
+      e.staggerTimer = Math.max(e.staggerTimer || 0, e.isBoss ? stag * 0.35 : stag);
+      if (!e.isBoss && (isHeavyHit || o.interrupt) && (e.state === 'windup' || e.telegraph)) {
+        e.state = 'idle';
+        e.windupTimer = 0;
+        e.telegraph = null;
+        e.slamJump = 0;
+        e.attackCd = Math.max(e.attackCd || 0, 0.45);
+        this._addFloat(e.x, e.y - e.drawH - 22, '破招!', '#78fff2', 16, -42);
+      }
+
       this._addFloat(e.x, e.y - e.drawH * 0.72, isCrit ? `${dmg}!` : String(dmg), isCrit ? '#ffe468' : '#fff7e0', isCrit ? 24 : 18, isCrit ? -68 : -52);
       this._spawnSparks(e.x, e.y - e.drawH * 0.42, isCrit ? 12 : 6, sparkColor || '#ffe280');
 
@@ -1141,11 +1329,11 @@
     _killEnemy(e) {
       const idx = this.enemies.indexOf(e);
       if (idx >= 0) this.enemies.splice(idx, 1);
+      if (this.targetEnemyId === e.id) this.targetEnemyId = null;
       this.audio.play('enemyDie');
       this.progress.kills += 1;
       this._addXp(e.xp);
-      this.player.spiritStones += e.stones;
-      this._addFloat(e.x, e.y - e.drawH * 0.9, `+${e.xp}修为 +${e.stones}石`, '#8ef7ff', 16, -42);
+      this._addFloat(e.x, e.y - e.drawH * 0.9, `+${e.xp}修为`, '#8ef7ff', 16, -42);
 
       // Shatter dissolve dust + ascending spirit soul
       const pCount = e.isBoss ? 68 : 34;
@@ -1172,25 +1360,73 @@
         maxLife: 0.9,
       });
 
-      // Drops
+      // Spawn physical glowing ground drops inside walkable bounds
+      const dropPt = XX.findNearestWalkable(this.map, e.x, e.y, 18);
+      const specs = [];
       for (let i = 0; i < e.guaranteedDrops.length; i++) {
         const d = e.guaranteedDrops[i];
         if (d.kind === 'material') {
-          this.inventory.materials[d.id] = (this.inventory.materials[d.id] || 0) + (d.count || 1);
-          this.toast(`获得核心灵材「${XX.MATERIAL_NAMES[d.id]}」×${d.count || 1}`, '#ffe47a');
+          specs.push({
+            kind: 'material',
+            id: d.id,
+            count: d.count || 1,
+            tier: '宝品',
+            label: XX.MATERIAL_NAMES[d.id] || d.id,
+          });
         } else if (d.kind === 'equip') {
-          this._grantEquipWithToast(d.id, false);
+          const it = XX.getEquipment(d.id);
+          specs.push({
+            kind: 'equip',
+            id: d.id,
+            count: 1,
+            tier: it ? it.tier : '灵品',
+            label: it ? it.name : d.id,
+          });
         }
       }
       for (let i = 0; i < e.drops.length; i++) {
         const d = e.drops[i];
         if (Math.random() < d.chance) {
           if (d.kind === 'herb') {
-            this.inventory.herbs[d.id] = (this.inventory.herbs[d.id] || 0) + 1;
-            this._addFloat(e.x, e.y - 38, `+1 ${XX.HERB_NAMES[d.id]}`, '#88ffb8', 15, -34);
+            specs.push({
+              kind: 'herb',
+              id: d.id,
+              count: d.count || 1,
+              tier: '凡品',
+              label: XX.HERB_NAMES[d.id] || d.id,
+            });
           } else if (d.kind === 'equip') {
-            this._grantEquipWithToast(d.id, false);
+            const it = XX.getEquipment(d.id);
+            specs.push({
+              kind: 'equip',
+              id: d.id,
+              count: 1,
+              tier: it ? it.tier : '灵品',
+              label: it ? it.name : d.id,
+            });
           }
+        }
+      }
+      if (e.stones > 0) {
+        specs.push({
+          kind: 'stones',
+          id: 'spirit_stones',
+          count: e.stones,
+          tier: e.isBoss ? '仙品' : '灵品',
+          label: `灵石×${e.stones}`,
+        });
+      }
+
+      for (let i = 0; i < specs.length; i++) {
+        const ang = (i / Math.max(1, specs.length)) * Math.PI * 2 + Math.random() * 0.4;
+        const rad = specs.length > 1 ? 14 + (e.isBoss ? 14 : 6) : 0;
+        const rawX = dropPt.x + Math.cos(ang) * rad;
+        const rawY = dropPt.y + Math.sin(ang) * rad * 0.7;
+        const safeDrop = this.map.isWalkable(rawX, rawY, 12) ? { x: rawX, y: rawY } : dropPt;
+        if (XX.spawnLootDrop) {
+          XX.spawnLootDrop(this, safeDrop.x, safeDrop.y, specs[i]);
+        } else {
+          this._collectLoot(specs[i]);
         }
       }
 
@@ -1212,6 +1448,40 @@
           y: e.homeY,
           timer: e.respawnCd || 28,
         });
+      }
+    }
+
+    _collectLoot(drop) {
+      if (!drop) return;
+      if (drop.kind === 'equip') {
+        this._grantEquipWithToast(drop.id, false);
+        const it = XX.getEquipment(drop.id);
+        const col = (it && XX.TIER_COLORS[it.tier]) || '#ffe280';
+        this._spawnSparks(this.player.x, this.player.y - 42, 16, col);
+        this.audio.play('lootPick');
+        this._saveNow(true);
+      } else if (drop.kind === 'material') {
+        const cnt = drop.count || 1;
+        this.inventory.materials[drop.id] = (this.inventory.materials[drop.id] || 0) + cnt;
+        const name = XX.MATERIAL_NAMES[drop.id] || drop.label || drop.id;
+        this.toast(`获得核心灵材「${name}」×${cnt}`, '#ffe47a');
+        this._addFloat(this.player.x, this.player.y - 84, `${name} ×${cnt}`, '#ffe47a', 19, -46);
+        this._spawnSparks(this.player.x, this.player.y - 36, 12, '#ffe47a');
+        this.audio.play('lootPick');
+        this._saveNow(true);
+      } else if (drop.kind === 'herb') {
+        const cnt = drop.count || 1;
+        this.inventory.herbs[drop.id] = (this.inventory.herbs[drop.id] || 0) + cnt;
+        const name = XX.HERB_NAMES[drop.id] || drop.label || drop.id;
+        this._addFloat(this.player.x, this.player.y - 72, `+${cnt} ${name}`, '#88ffb8', 16, -38);
+        this._spawnSparks(this.player.x, this.player.y - 28, 7, '#78ffbc');
+        this.audio.play('lootPick');
+      } else if (drop.kind === 'stones') {
+        const cnt = drop.count || 0;
+        this.player.spiritStones += cnt;
+        this._addFloat(this.player.x, this.player.y - 68, `+${cnt} 灵石`, '#ffd966', 16, -36);
+        this._spawnSparks(this.player.x, this.player.y - 24, 6, '#ffd966');
+        this.audio.play('lootPick');
       }
     }
 
@@ -1244,6 +1514,10 @@
 
       if (p.shieldTimer > 0) {
         dmg = Math.max(1, Math.round(dmg * PB.SHIELD_DMG_MULT));
+        if (this.bonuses && this.bonuses.relic && this.bonuses.relic.id === 'relic_bagua') {
+          this.baguaFlash = 0.48;
+          this._spawnSparks(p.x, p.y - 46, 10, '#ffe074');
+        }
         const skills = XX.getUnlockedSkills(p.realmIndex, p.subLevel);
         if (heavy && skills.shieldDeflect) {
           this.audio.play('shieldDeflect');
@@ -1255,7 +1529,13 @@
           const blast = Math.round(p.atk * 1.5);
           for (let i = this.enemies.length - 1; i >= 0; i--) {
             if (dist(p.x, p.y, this.enemies[i].x, this.enemies[i].y) <= PB.SHIELD_DEFLECT_RADIUS) {
-              this._damageEnemy(this.enemies[i], blast, true, '#78fff2');
+              this._damageEnemy(this.enemies[i], blast, true, '#78fff2', {
+                isHeavy: true,
+                interrupt: true,
+                srcX: p.x,
+                srcY: p.y,
+                kbForce: 260,
+              });
             }
           }
         }
@@ -1282,8 +1562,31 @@
       }
     }
 
+    isPointOverHUD(sx, sy) {
+      if (this.state !== STATES.PLAYING) return false;
+      for (let i = 0; i < this._actionRects.length; i++) {
+        const r = this._actionRects[i];
+        if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return true;
+      }
+      if (
+        !this.tribulation.isActive() &&
+        XX.canBreakthroughMajor(this.player.realmIndex, this.player.subLevel, this.player.xp) &&
+        sx >= CANVAS_W * 0.5 - 125 &&
+        sx <= CANVAS_W * 0.5 + 125 &&
+        sy >= 16 &&
+        sy <= 60
+      ) {
+        return true;
+      }
+      return false;
+    }
+
     // --- Input Event Handlers ---
     handleCanvasClick(worldX, worldY, button) {
+      const sx = worldX - this.camX;
+      const sy = worldY - this.camY;
+      this.mouseScreenX = sx;
+      this.mouseScreenY = sy;
       this.mouseWorldX = worldX;
       this.mouseWorldY = worldY;
       if (this.state !== STATES.PLAYING || this.defeatTimer > 0) return;
@@ -1292,8 +1595,29 @@
         this.triggerQiWave();
         return;
       }
-      const sx = worldX - this.camX;
-      const sy = worldY - this.camY;
+      // 1. Interactive bottom action bar slots (5 skills + 4 pills)
+      if (button === 0) {
+        for (let i = 0; i < this._actionRects.length; i++) {
+          const r = this._actionRects[i];
+          if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
+            if (r.kind === 'pill') {
+              this.usePill(r.id);
+            } else if (r.id === 'attack') {
+              this.triggerAttack();
+            } else if (r.id === 'qi') {
+              this.triggerQiWave();
+            } else if (r.id === 'shield') {
+              this.triggerShield();
+            } else if (r.id === 'lotus') {
+              this.triggerLotus();
+            } else if (r.id === 'dash') {
+              this.triggerDash();
+            }
+            return;
+          }
+        }
+      }
+      // 2. Top-center pulsing [T] breakthrough banner
       if (
         button === 0 &&
         !this.tribulation.isActive() &&
@@ -1306,7 +1630,7 @@
         this.triggerTribulation();
         return;
       }
-      // Check if clicking an enemy
+      // 3. Check if clicking an enemy
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
         if (dist(worldX, worldY, e.x, e.y - e.drawH * 0.35) <= Math.max(44, e.radius + 22)) {
@@ -1319,8 +1643,17 @@
           return;
         }
       }
+      // 4. Walkable ground click + expanding ripple
       this.targetEnemyId = null;
       this.player.meditating = false;
+      const walkable = this.map.isWalkable(worldX, worldY, 10);
+      this.clickRipples.push({
+        x: worldX,
+        y: worldY,
+        age: 0,
+        maxAge: 0.45,
+        color: walkable ? '#78fff2' : '#ffaa66',
+      });
       this.movePath = XX.findPath(this.map, this.player.x, this.player.y, worldX, worldY);
     }
 
@@ -1408,6 +1741,8 @@
           this.player.hp = this.player.maxHp;
           this.player.mp = this.player.maxMp;
           this.movePath = [];
+          this.enemyProjectiles = [];
+          this.targetEnemyId = null;
           // Reset surviving Boss HP & position
           for (let i = 0; i < this.enemies.length; i++) {
             if (this.enemies[i].isBoss) {
@@ -1416,6 +1751,11 @@
               this.enemies[i].y = this.enemies[i].homeY;
               this.enemies[i].state = 'idle';
               this.enemies[i].windupTimer = 0;
+              this.enemies[i].telegraph = null;
+              this.enemies[i].enraged = false;
+              this.enemies[i].kbVx = 0;
+              this.enemies[i].kbVy = 0;
+              this.enemies[i].staggerTimer = 0;
             }
           }
           this.toast('重塑肉身完毕，已返回灵泉', '#7effea');
@@ -1428,6 +1768,8 @@
       this._updateRespawns(dt);
       this._updateEnemies(dt);
       this._updateProjectiles(dt);
+      this._updateSwordAgents(dt);
+      if (XX.updateLootDrops) XX.updateLootDrops(dt, this);
       this._updateLotus(dt);
       this._updateEffects(dt);
 
@@ -1442,7 +1784,7 @@
       // BGM mode switch
       if (this.tribulation.isActive() && this.tribulation.config && this.tribulation.config.waves > 0) {
         this.audio.setMode('tribulation');
-      } else if (this.enemies.some((e) => e.state === 'chase' || e.state === 'windup' || (e.isBoss && dist(e.x, e.y, this.player.x, this.player.y) < 360))) {
+      } else if (this.enemies.some((e) => e.state === 'chase' || e.state === 'windup' || e.state === 'charge' || e.telegraph || (e.isBoss && dist(e.x, e.y, this.player.x, this.player.y) < 360))) {
         this.audio.setMode('combat');
       } else {
         this.audio.setMode('peaceful');
@@ -1470,6 +1812,42 @@
       p.pillQiCd = Math.max(0, p.pillQiCd - dt);
       p.attackAnim = Math.max(0, p.attackAnim - dt);
       p.hitFlash = Math.max(0, p.hitFlash - dt);
+      this.baguaFlash = Math.max(0, this.baguaFlash - dt);
+
+      if (this.comboResetTimer > 0) {
+        this.comboResetTimer = Math.max(0, this.comboResetTimer - dt);
+        if (this.comboResetTimer === 0) this.comboHits = 0;
+      }
+
+      // Consume buffered combat action (0.14s window)
+      if (this.inputBuffer.timer > 0) {
+        this.inputBuffer.timer = Math.max(0, this.inputBuffer.timer - dt);
+        const act = this.inputBuffer.action;
+        if (p.dashTimer <= 0 && act) {
+          if (act === 'attack' && p.attackCd <= 0) {
+            this.inputBuffer.action = null;
+            this.inputBuffer.timer = 0;
+            this.triggerAttack();
+          } else if (act === 'qi' && p.qiCd <= 0) {
+            this.inputBuffer.action = null;
+            this.inputBuffer.timer = 0;
+            this.triggerQiWave();
+          } else if (act === 'shield' && p.shieldCd <= 0) {
+            this.inputBuffer.action = null;
+            this.inputBuffer.timer = 0;
+            this.triggerShield();
+          } else if (act === 'lotus' && p.lotusCd <= 0 && !this.lotus) {
+            this.inputBuffer.action = null;
+            this.inputBuffer.timer = 0;
+            this.triggerLotus();
+          } else if (act === 'dash' && p.dashCd <= 0) {
+            this.inputBuffer.action = null;
+            this.inputBuffer.timer = 0;
+            this.triggerDash();
+          }
+        }
+        if (this.inputBuffer.timer === 0) this.inputBuffer.action = null;
+      }
 
       // Natural MP & gentle HP regen
       p.mp = Math.min(p.maxMp, p.mp + (p.mpRegen || 6) * dt);
@@ -1477,25 +1855,79 @@
         p.hp = Math.min(p.maxHp, p.hp + (p.hpRegen || 2) * dt);
       }
 
-      // Meditation regen & controlled passive XP
+      // Meditation regen, controlled passive XP & inward-converging spirit qi particles
       if (p.meditating) {
         const sp = this.map.spiritSpring;
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * PB.MEDITATE_HEAL_PCT * dt);
         p.mp = Math.min(p.maxMp, p.mp + p.maxMp * PB.MEDITATE_HEAL_PCT * dt);
         const xpRate = p.realmIndex === 0 ? sp.mortalXpPerSec : sp.xpPerSec;
         this._addXp(xpRate * dt);
-        if (Math.random() < dt * 10) {
+        if (Math.random() < dt * 16) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 52 + Math.random() * 44;
+          const col = p.realmIndex >= 3 ? '#ffe280' : '#78fff2';
           this.particles.push({
-            x: p.x + (Math.random() - 0.5) * 44,
-            y: p.y - 4,
+            x: p.x + Math.cos(ang) * rad,
+            y: p.y - 42 + Math.sin(ang) * rad * 0.65,
             vx: 0,
-            vy: -(48 + Math.random() * 28),
-            size: 2.5,
-            color: p.realmIndex >= 3 ? '#ffe280' : '#78fff2',
-            life: 0.7,
-            maxLife: 0.7,
+            vy: 0,
+            size: 2.0 + Math.random() * 1.8,
+            color: col,
+            life: 0.75,
+            maxLife: 0.75,
             emissive: true,
+            spiral: true,
+            spiralAngle: ang,
+            spiralRadius: rad,
+            spiralTargetY: p.y - 54,
           });
+        }
+      }
+
+      // relic_thunder_bell periodic chain lightning proc (every 3.5s within 260px)
+      if (this.bonuses && this.bonuses.relic && this.bonuses.relic.id === 'relic_thunder_bell') {
+        this.relicProcTimer -= dt;
+        if (this.relicProcTimer <= 0) {
+          const inTrib = this.tribulation.isActive() && this.tribulation.config && this.tribulation.config.waves > 0;
+          let target = null;
+          let bestDist = 260;
+          for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (inTrib && !e.isDemon) continue;
+            const d = dist(p.x, p.y, e.x, e.y);
+            if (d <= 260) {
+              const eff = e.isDemon ? d * 0.5 : d;
+              if (!target || eff < bestDist) {
+                target = e;
+                bestDist = eff;
+              }
+            }
+          }
+          if (target) {
+            this.relicProcTimer = 3.5;
+            const ox = p.x + p.facing * -28;
+            const oy = p.y - 42;
+            const tx = target.x;
+            const ty = target.y - target.drawH * 0.45;
+            const pts = [{ x: ox, y: oy }];
+            const segs = 6;
+            for (let s = 1; s < segs; s++) {
+              const t = s / segs;
+              pts.push({
+                x: ox + (tx - ox) * t + (Math.random() - 0.5) * 26,
+                y: oy + (ty - oy) * t + (Math.random() - 0.5) * 22,
+              });
+            }
+            pts.push({ x: tx, y: ty });
+            this.lightningChains.push({ pts, life: 0.30, maxLife: 0.30, color: '#c478ff' });
+            const demonMult = target.isDemon ? 1 + ((this.bonuses && this.bonuses.demonDamageBonusPct) || 0.25) : 1;
+            const dmg = Math.round(p.atk * 0.65 * demonMult);
+            this._damageEnemy(target, dmg, target.isDemon, '#d088ff', { srcX: p.x, srcY: p.y, kbForce: 90 });
+            this._addFloat(target.x, target.y - target.drawH - 6, '玄雷!', '#d89eff', 15, -42);
+            this.audio.play('swordDart');
+          } else {
+            this.relicProcTimer = 0.25;
+          }
         }
       }
 
@@ -1531,25 +1963,42 @@
         const l = Math.hypot(ix, iy);
         mx = ix / l;
         my = iy / l;
-      } else if (this.movePath.length > 0) {
-        const next = this.movePath[0];
-        const dx = next.x - p.x;
-        const dy = next.y - p.y;
-        const d = Math.hypot(dx, dy);
-        if (d < 16) {
-          this.movePath.shift();
-        } else {
-          mx = dx / d;
-          my = dy / d;
-        }
+      } else {
+        // Keep targetEnemyId alive so clicking an enemy chases & combo-attacks until death or manual move
         if (this.targetEnemyId) {
           const te = this.enemies.find((e) => e.id === this.targetEnemyId);
           if (!te) {
             this.targetEnemyId = null;
             this.movePath = [];
-          } else if (dist(p.x, p.y, te.x, te.y) <= 105 + te.radius) {
-            this.movePath = [];
-            this.triggerAttack(te);
+          } else {
+            const td = dist(p.x, p.y, te.x, te.y);
+            if (td <= 105 + te.radius) {
+              this.movePath = [];
+              if (p.attackCd <= 0) this.triggerAttack(te);
+            } else if (this.movePath.length === 0) {
+              const dx = te.x - p.x;
+              const dy = te.y - p.y;
+              const nx = p.x + (dx / Math.max(1, td)) * 24;
+              const ny = p.y + (dy / Math.max(1, td)) * 24;
+              if (this.map.isWalkable(nx, ny, 14)) {
+                mx = dx / Math.max(1, td);
+                my = dy / Math.max(1, td);
+              } else {
+                this.movePath = XX.findPath(this.map, p.x, p.y, te.x, te.y);
+              }
+            }
+          }
+        }
+        if (this.movePath.length > 0 && mx === 0 && my === 0) {
+          const next = this.movePath[0];
+          const dx = next.x - p.x;
+          const dy = next.y - p.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 16) {
+            this.movePath.shift();
+          } else {
+            mx = dx / d;
+            my = dy / d;
           }
         }
       }
@@ -1565,6 +2014,12 @@
         if (this.map.isWalkable(p.x, ny, 16)) p.y = ny;
       }
 
+      // Hold-J continuous attacking
+      if (this.keys['KeyJ'] && p.attackCd <= 0) {
+        const te = this.targetEnemyId ? this.enemies.find((e) => e.id === this.targetEnemyId) : null;
+        this.triggerAttack(te || null);
+      }
+
       // Continuous aura motes for high-tier robes
       if (this.bonuses && this.bonuses.robe && this.bonuses.robe.auraParticles && Math.random() < dt * 7) {
         this.particles.push({
@@ -1578,6 +2033,152 @@
           maxLife: 0.75,
           emissive: true,
         });
+      }
+    }
+
+    _syncSwordAgents() {
+      if (!this.player || !this.equipment) return;
+      const b = this.bonuses || XX.computeEquipmentBonuses(this.equipment.equipped);
+      const fc = (b.weapon && b.weapon.floatingCount) || 0;
+      while (this.swordAgents.length > fc) this.swordAgents.pop();
+      while (this.swordAgents.length < fc) {
+        const i = this.swordAgents.length;
+        const side = fc === 1 ? -this.player.facing : (i === 0 ? -1 : 1);
+        this.swordAgents.push({
+          x: this.player.x + side * (fc === 2 ? 42 : 34),
+          y: this.player.y - 72,
+          angle: side * 0.36,
+          state: 'orbit', // orbit | dart | return
+          targetId: null,
+          targetX: this.player.x,
+          targetY: this.player.y - 40,
+          dmgMult: 0.35,
+          hit: false,
+          trail: [],
+          orbitIdx: i,
+        });
+      }
+    }
+
+    _triggerSwordDarts(preferEnemy, dmgMult) {
+      this._syncSwordAgents();
+      if (this.swordAgents.length === 0) return;
+      const p = this.player;
+      const inTrib = this.tribulation.isActive() && this.tribulation.config && this.tribulation.config.waves > 0;
+      let target = preferEnemy && (!inTrib || preferEnemy.isDemon) && this.enemies.includes(preferEnemy) ? preferEnemy : null;
+      if (!target) {
+        let bestD = 300;
+        for (let i = 0; i < this.enemies.length; i++) {
+          const e = this.enemies[i];
+          if (inTrib && !e.isDemon) continue;
+          const d = dist(p.x, p.y, e.x, e.y);
+          if (d <= bestD) {
+            bestD = d;
+            target = e;
+          }
+        }
+      }
+      if (!target) return;
+      let launched = 0;
+      for (let i = 0; i < this.swordAgents.length; i++) {
+        const s = this.swordAgents[i];
+        if (s.state !== 'orbit') continue;
+        s.state = 'dart';
+        s.targetId = target.id;
+        s.targetX = target.x;
+        s.targetY = target.y - target.drawH * 0.42;
+        s.dmgMult = dmgMult || 0.35;
+        s.hit = false;
+        s.trail = [{ x: s.x, y: s.y }];
+        launched += 1;
+        if (launched >= 1 && dmgMult && dmgMult <= 0.35) break; // Stagger twin swords naturally on rapid J spam
+      }
+      if (launched > 0) {
+        this.audio.play('swordDart');
+      }
+    }
+
+    _updateSwordAgents(dt) {
+      this._syncSwordAgents();
+      const fc = this.swordAgents.length;
+      if (fc === 0) return;
+      const p = this.player;
+      const levitate = p.meditating ? (16 + Math.sin(this.elapsed * 2.4) * 3.5) : 0;
+      const bob = p.moving ? Math.abs(Math.sin(p.walkCycle * 1.1)) * -4 : Math.sin(this.elapsed * 2.6) * 2.5;
+      const inTrib = this.tribulation.isActive() && this.tribulation.config && this.tribulation.config.waves > 0;
+
+      // Periodic auto-dart every ~2.6s when an enemy is within 280px
+      this.swordAutoTimer -= dt;
+      if (this.swordAutoTimer <= 0) {
+        const near = this.enemies.find((e) => (!inTrib || e.isDemon) && dist(p.x, p.y, e.x, e.y) <= 280);
+        if (near) {
+          this.swordAutoTimer = 2.6;
+          this._triggerSwordDarts(near, 0.35);
+        } else {
+          this.swordAutoTimer = 0.4;
+        }
+      }
+
+      const vfx = (this.bonuses && this.bonuses.vfx) || XX.EQUIPMENT_ITEMS.wpn_iron.vfx;
+      for (let i = 0; i < fc; i++) {
+        const s = this.swordAgents[i];
+        const side = fc === 1 ? -p.facing : (i === 0 ? -1 : 1);
+        const anchorX = p.x + side * (fc === 2 ? 42 : 34) + Math.sin(this.elapsed * 2.2 + i * Math.PI) * 5;
+        const anchorY = p.y - 72 - levitate + Math.cos(this.elapsed * 3.1 + i * Math.PI) * 8 + bob;
+
+        if (s.state === 'orbit') {
+          const k = 1 - Math.exp(-10 * dt);
+          s.x += (anchorX - s.x) * k;
+          s.y += (anchorY - s.y) * k;
+          s.angle = side * 0.36 + Math.sin(this.elapsed * 2.0 + i) * 0.08;
+          s.trail.push({ x: s.x, y: s.y });
+          if (s.trail.length > 5) s.trail.shift();
+        } else if (s.state === 'dart') {
+          const te = s.targetId ? this.enemies.find((e) => e.id === s.targetId) : null;
+          if (te) {
+            s.targetX = te.x;
+            s.targetY = te.y - te.drawH * 0.42;
+          }
+          const dx = s.targetX - s.x;
+          const dy = s.targetY - s.y;
+          const d = Math.hypot(dx, dy);
+          const spd = 820;
+          if (d <= 28) {
+            if (te && !s.hit) {
+              s.hit = true;
+              let dmg = Math.round(p.atk * (s.dmgMult || 0.35));
+              if (te.isDemon && this.bonuses && this.bonuses.demonDamageBonusPct) {
+                dmg = Math.round(dmg * (1 + this.bonuses.demonDamageBonusPct));
+              }
+              this._damageEnemy(te, dmg, false, vfx.sparkColor, {
+                srcX: s.x,
+                srcY: s.y,
+                kbForce: 65,
+              });
+            }
+            s.state = 'return';
+          } else {
+            s.x += (dx / d) * Math.min(d, spd * dt);
+            s.y += (dy / d) * Math.min(d, spd * dt);
+            s.angle = Math.atan2(dy, dx) + Math.PI * 0.5;
+          }
+          s.trail.push({ x: s.x, y: s.y });
+          if (s.trail.length > 10) s.trail.shift();
+        } else {
+          const dx = anchorX - s.x;
+          const dy = anchorY - s.y;
+          const d = Math.hypot(dx, dy);
+          const spd = 720;
+          if (d <= 24) {
+            s.state = 'orbit';
+          } else {
+            s.x += (dx / d) * Math.min(d, spd * dt);
+            s.y += (dy / d) * Math.min(d, spd * dt);
+            s.angle = Math.atan2(dy, dx) + Math.PI * 0.5;
+          }
+          s.trail.push({ x: s.x, y: s.y });
+          if (s.trail.length > 8) s.trail.shift();
+        }
       }
     }
 
@@ -1608,6 +2209,13 @@
     }
 
     _updateEnemies(dt) {
+      if (XX.updateEnemyAI) {
+        XX.updateEnemyAI(dt, this);
+        if (XX.updateEnemyProjectiles) XX.updateEnemyProjectiles(dt, this);
+        return;
+      }
+
+      // Fallback AI if combat_ai.js is unavailable
       const p = this.player;
       const inTrib = this.tribulation.isActive() && this.tribulation.config && this.tribulation.config.waves > 0;
 
@@ -1616,7 +2224,6 @@
         e.hitFlash = Math.max(0, e.hitFlash - dt);
         e.attackCd = Math.max(0, e.attackCd - dt);
 
-        // Pause ordinary mob aggro during active tribulation (only demons act!)
         if (inTrib && !e.isDemon) {
           e.state = 'idle';
           e.windupTimer = 0;
@@ -1672,13 +2279,14 @@
             e.walkCycle += dt * 7.2;
           }
         } else {
-          // Return gently near home
           const hd = dist(e.x, e.y, e.homeX, e.homeY);
           if (hd > 32) {
             const ang = Math.atan2(e.homeY - e.y, e.homeX - e.x);
             e.facing = Math.cos(ang) >= 0 ? 1 : -1;
-            e.x += Math.cos(ang) * e.speed * 0.55 * dt;
-            e.y += Math.sin(ang) * e.speed * 0.55 * dt;
+            const nx = e.x + Math.cos(ang) * e.speed * 0.55 * dt;
+            const ny = e.y + Math.sin(ang) * e.speed * 0.55 * dt;
+            if (this.map.isWalkable(nx, e.y, 16)) e.x = nx;
+            if (this.map.isWalkable(e.x, ny, 16)) e.y = ny;
             e.walkCycle += dt * 5;
           } else {
             e.state = 'idle';
@@ -1701,7 +2309,12 @@
           if (pr.hitIds.has(e.id)) continue;
           if (dist(pr.x, pr.y, e.x, e.y - e.drawH * 0.35) <= e.radius + 32) {
             pr.hitIds.add(e.id);
-            this._damageEnemy(e, pr.dmg, true, pr.sparkCol);
+            this._damageEnemy(e, pr.dmg, true, pr.sparkCol, {
+              isHeavy: true,
+              srcX: pr.x,
+              srcY: pr.y,
+              kbForce: 155,
+            });
           }
         }
         if (pr.life <= 0) this.projectiles.splice(i, 1);
@@ -1735,7 +2348,7 @@
           for (let j = this.enemies.length - 1; j >= 0; j--) {
             const e = this.enemies[j];
             if (dist(lt.x, lt.y, e.x, e.y) <= 210) {
-              this._damageEnemy(e, tickDmg, false, '#ffe280');
+              this._damageEnemy(e, tickDmg, false, '#ffe280', { srcX: lt.x, srcY: lt.y, kbForce: 60 });
             }
           }
         }
@@ -1753,7 +2366,7 @@
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j];
           if (dist(lt.x, lt.y, e.x, e.y) <= 240) {
-            this._damageEnemy(e, boomDmg, true, '#ffe68e');
+            this._damageEnemy(e, boomDmg, true, '#ffe68e', { isHeavy: true, srcX: lt.x, srcY: lt.y, kbForce: 260 });
           }
         }
       }
@@ -1770,12 +2383,28 @@
         this.ribbons[i].life -= dt;
         if (this.ribbons[i].life <= 0) this.ribbons.splice(i, 1);
       }
+      for (let i = this.clickRipples.length - 1; i >= 0; i--) {
+        this.clickRipples[i].age += dt;
+        if (this.clickRipples[i].age >= this.clickRipples[i].maxAge) this.clickRipples.splice(i, 1);
+      }
+      for (let i = this.lightningChains.length - 1; i >= 0; i--) {
+        this.lightningChains[i].life -= dt;
+        if (this.lightningChains[i].life <= 0) this.lightningChains.splice(i, 1);
+      }
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const pt = this.particles[i];
         pt.life -= dt;
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.vx *= Math.exp(-3 * dt);
+        if (pt.spiral) {
+          pt.spiralAngle += dt * 4.2;
+          pt.spiralRadius = Math.max(4, pt.spiralRadius - dt * 84);
+          pt.x = this.player.x + Math.cos(pt.spiralAngle) * pt.spiralRadius;
+          const t = 1 - Math.max(0, pt.life / pt.maxLife);
+          pt.y = this.player.y - 10 - t * 56 + Math.sin(pt.spiralAngle) * pt.spiralRadius * 0.35;
+        } else {
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vx *= Math.exp(-3 * dt);
+        }
         if (pt.life <= 0) this.particles.splice(i, 1);
       }
       for (let i = this.afterimages.length - 1; i >= 0; i--) {
@@ -1930,8 +2559,9 @@
         });
       }
 
-      // 9. Lotus array floor rings
+      // 9. Lotus array floor rings & click ripples
       this._drawLotusFloor(sctx, ectx, camX, camY);
+      this._drawClickRipples(sctx, ectx, camX, camY);
 
       // 10. Y-Sorted Entities (Herbs, NPC, Enemies, Player + gear, Foreground Props)
       const list = [];
@@ -1953,9 +2583,19 @@
         else if (it.kind === 'prop') this._drawProp(sctx, it.obj, camX, camY);
       }
 
-      // 11. Combat VFX (Ribbons, Slashes, Qi Waves, Lotus 8-swords, Sparks, Lightning bolts, Ascend Pillar)
+      // 10b. Glowing ground loot drops
+      if (XX.drawLootDrops) {
+        XX.drawLootDrops(sctx, ectx, camX, camY, this);
+      }
+
+      // 11. Combat VFX (Ribbons, Slashes, Qi Waves, Enemy Telegraphs/Orbs, Active Swords, Chains, Lotus 8-swords, Sparks, Lightning bolts, Ascend Pillar)
       this._drawRibbonsAndSlashes(sctx, ectx, camX, camY);
       this._drawProjectiles(sctx, ectx, camX, camY);
+      if (XX.drawEnemyTelegraphsAndProjectiles) {
+        XX.drawEnemyTelegraphsAndProjectiles(sctx, ectx, camX, camY, this);
+      }
+      this._drawSwordAgents(sctx, ectx, camX, camY);
+      this._drawLightningChains(sctx, ectx, camX, camY);
       this._drawLotusSwords(sctx, ectx, camX, camY);
       this._drawParticles(sctx, ectx, camX, camY);
       this._drawTribulationBolts(sctx, ectx, camX, camY);
@@ -2041,6 +2681,96 @@
       ctx.arc(0, 0, rx, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    }
+
+    _drawClickRipples(sctx, ectx, camX, camY) {
+      for (let i = 0; i < this.clickRipples.length; i++) {
+        const rp = this.clickRipples[i];
+        const t = Math.min(1, rp.age / rp.maxAge);
+        const a = (1 - t) * 0.85;
+        const rad = 8 + t * 34;
+        const sx = rp.x - camX;
+        const sy = rp.y - camY;
+        [sctx, ectx].forEach((ctx, idx) => {
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.scale(1, 0.56);
+          ctx.strokeStyle = rp.color || '#78fff2';
+          ctx.lineWidth = (idx === 0 ? 2.4 : 2.0) * (1 - t * 0.5);
+          ctx.globalAlpha = idx === 0 ? a : a * 0.65;
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, 0, Math.PI * 2);
+          ctx.stroke();
+          if (t < 0.7) {
+            ctx.globalAlpha = (1 - t / 0.7) * (idx === 0 ? 0.55 : 0.4);
+            ctx.beginPath();
+            ctx.arc(0, 0, rad * 0.48, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        });
+      }
+    }
+
+    _drawSwordAgents(sctx, ectx, camX, camY) {
+      if (!this.swordAgents || this.swordAgents.length === 0) return;
+      const b = this.bonuses || (this.equipment && XX.computeEquipmentBonuses(this.equipment.equipped));
+      if (!b || !b.weapon || !b.weapon.visualKey) return;
+      const vfx = b.weapon.vfx || XX.EQUIPMENT_ITEMS.wpn_iron.vfx;
+      for (let i = 0; i < this.swordAgents.length; i++) {
+        const s = this.swordAgents[i];
+        const isFlying = s.state !== 'orbit';
+        if (s.trail && s.trail.length > 1) {
+          this._drawTaperedRibbon(sctx, s.trail, camX, camY, isFlying ? 11 : 5, vfx.ribbonOuter, vfx.ribbonCore, isFlying ? 0.78 : 0.28);
+          this._drawTaperedRibbon(ectx, s.trail, camX, camY, isFlying ? 10 : 5, vfx.ribbonOuter, vfx.ribbonCore, isFlying ? 0.9 : 0.35);
+        }
+        const sx = s.x - camX;
+        const sy = s.y - camY;
+        this.art.drawSprite(sctx, b.weapon.visualKey, sx, sy, isFlying ? 80 : 76, {
+          anchorY: 0.5,
+          rotation: s.angle,
+        });
+        if (ectx) {
+          ectx.save();
+          ectx.translate(sx, sy);
+          ectx.rotate(s.angle);
+          ectx.strokeStyle = vfx.ribbonOuter;
+          ectx.lineWidth = isFlying ? 4.4 : 3.2;
+          ectx.globalAlpha = isFlying ? 0.92 : 0.72;
+          ectx.beginPath();
+          ectx.moveTo(0, -32);
+          ectx.lineTo(0, 26);
+          ectx.stroke();
+          ectx.restore();
+        }
+      }
+    }
+
+    _drawLightningChains(sctx, ectx, camX, camY) {
+      for (let i = 0; i < this.lightningChains.length; i++) {
+        const ch = this.lightningChains[i];
+        if (!ch.pts || ch.pts.length < 2) continue;
+        const a = Math.max(0, ch.life / ch.maxLife);
+        [sctx, ectx].forEach((ctx, idx) => {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.globalAlpha = idx === 0 ? a : a * 0.95;
+          ctx.strokeStyle = ch.color || '#c478ff';
+          ctx.lineWidth = idx === 0 ? 5.5 : 8;
+          ctx.beginPath();
+          ctx.moveTo(ch.pts[0].x - camX, ch.pts[0].y - camY);
+          for (let j = 1; j < ch.pts.length; j++) {
+            ctx.lineTo(ch.pts[j].x - camX, ch.pts[j].y - camY);
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = '#faf0ff';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
     }
 
     _drawGroundDecals(sctx, ectx, camX, camY) {
@@ -2169,6 +2899,26 @@
         sctx.beginPath();
         sctx.arc(sx, sy - 14 + bob, 7, 0, Math.PI * 2);
         sctx.fill();
+
+        // Crisp herb name tag above ready herbs
+        const label = XX.HERB_NAMES[h.herbType] || '';
+        if (label) {
+          sctx.save();
+          sctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+          const tw = sctx.measureText(label).width + 10;
+          const px = sx - tw * 0.5;
+          const py = sy - 60 + bob;
+          roundRectPath(sctx, px, py, tw, 17, 8);
+          sctx.fillStyle = 'rgba(10, 14, 22, 0.72)';
+          sctx.fill();
+          sctx.strokeStyle = isRare ? 'rgba(204, 142, 255, 0.65)' : 'rgba(114, 255, 186, 0.55)';
+          sctx.lineWidth = 1;
+          sctx.stroke();
+          sctx.fillStyle = isRare ? '#eac8ff' : '#baffde';
+          sctx.textAlign = 'center';
+          sctx.fillText(label, sx, py + 12.5);
+          sctx.restore();
+        }
       } else {
         // Sprout dot while regrowing
         sctx.fillStyle = 'rgba(110, 220, 175, 0.35)';
@@ -2205,28 +2955,42 @@
       const shScale = Math.max(0.45, 1 - jump / 110);
       this._drawSoftShadow(sctx, sx, sy, e.radius * 1.15 * shScale, e.radius * 0.42 * shScale, 0.42 * shScale);
 
+      // Subtle crimson aura under boss feet (stronger when enraged)
+      if (e.isBoss) {
+        const pulse = 0.72 + Math.sin(this.elapsed * (e.enraged ? 9 : 4)) * 0.25;
+        sctx.save();
+        sctx.translate(sx, sy);
+        sctx.scale(1, 0.56);
+        sctx.strokeStyle = e.enraged ? `rgba(255, 58, 52, ${0.85 * pulse})` : `rgba(232, 92, 74, ${0.52 * pulse})`;
+        sctx.lineWidth = e.enraged ? 3.5 : 2.2;
+        sctx.beginPath();
+        sctx.arc(0, 0, e.radius * 1.55, 0, Math.PI * 2);
+        sctx.stroke();
+        sctx.restore();
+      }
+
       // Avoid snake walk_0 (635px wide); use idle / walk_1 with gentle sine sway
       let key;
-      if (e.state === 'windup' && e.hasSlam) key = e.prefix + '_slam';
-      else if (e.state === 'chase') {
+      if ((e.state === 'windup' || e.state === 'slam') && e.hasSlam) key = e.prefix + '_slam';
+      else if (e.state === 'chase' || e.state === 'charge') {
         if (e.type === 'snake') key = Math.floor(e.walkCycle) % 2 === 0 ? e.prefix + '_idle' : e.prefix + '_walk_1';
         else key = e.prefix + '_walk_' + (Math.floor(e.walkCycle) % 2);
       } else key = e.prefix + '_idle';
 
-      let rimKey = e.state === 'windup' ? 'crimsonRim' : (e.rimKind === 'cyan' ? 'cyanRim' : e.rimKind === 'purple' ? 'purpleRim' : null);
+      let rimKey = (e.state === 'windup' || e.enraged) ? 'crimsonRim' : (e.rimKind === 'cyan' ? 'cyanRim' : e.rimKind === 'purple' ? 'purpleRim' : null);
       if (!rimKey && e.isBoss) rimKey = 'amberRim';
 
       this.art.drawSprite(sctx, key, sx, sy - jump, e.drawH, {
         flip: e.facing < 0,
         maxW: e.type === 'snake' ? 116 : undefined,
         rimKey,
-        rimAlpha: e.state === 'windup' ? 0.85 : e.isDemon ? 0.72 : 0.36,
+        rimAlpha: (e.state === 'windup' || e.enraged) ? 0.85 : e.isDemon ? 0.72 : 0.36,
         flash: e.hitFlash > 0 ? Math.min(1, e.hitFlash / 0.14) : 0,
       });
 
-      // Windup danger ring on ground
-      if (e.state === 'windup') {
-        const frac = 1 - Math.max(0, e.windupTimer / e.windup);
+      // Fallback windup danger ring if combat_ai telegraph is not active
+      if (!e.telegraph && e.state === 'windup') {
+        const frac = 1 - Math.max(0, e.windupTimer / Math.max(0.01, e.windup));
         ectx.save();
         ectx.translate(sx, sy);
         ectx.scale(1, 0.56);
@@ -2238,15 +3002,59 @@
         ectx.restore();
       }
 
-      // Small HP bar above non-Boss enemies
-      if (!e.isBoss && e.hp < e.maxHp) {
-        const bw = 48;
-        const bx = sx - bw * 0.5;
-        const by = sy - e.drawH - 12;
-        sctx.fillStyle = 'rgba(0,0,0,0.65)';
-        sctx.fillRect(bx, by, bw, 5);
-        sctx.fillStyle = e.isDemon ? '#cc78ff' : '#ff5e62';
-        sctx.fillRect(bx + 1, by + 1, (bw - 2) * Math.max(0, e.hp / e.maxHp), 3);
+      // Enemy nameplate, realm tag, and HP bar when within 420px of player
+      const dToPlayer = dist(e.x, e.y, this.player.x, this.player.y);
+      if (dToPlayer <= 420) {
+        const topBossBarVisible =
+          e.isBoss &&
+          !this.tribulation.isActive() &&
+          !XX.canBreakthroughMajor(this.player.realmIndex, this.player.subLevel, this.player.xp) &&
+          dToPlayer < 580;
+
+        const baseY = sy - jump - e.drawH - 12;
+        if (e.isBoss) {
+          sctx.save();
+          sctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+          const tag = `${e.enraged ? '狂暴 · ' : ''}${e.name} [${e.realmLabel || '妖王'}]`;
+          const tw = sctx.measureText(tag).width + 12;
+          roundRectPath(sctx, sx - tw * 0.5, baseY - (topBossBarVisible ? 18 : 26), tw, 17, 6);
+          sctx.fillStyle = 'rgba(28, 10, 14, 0.78)';
+          sctx.fill();
+          sctx.strokeStyle = e.enraged ? 'rgba(255, 92, 82, 0.9)' : 'rgba(235, 168, 92, 0.72)';
+          sctx.lineWidth = 1;
+          sctx.stroke();
+          sctx.fillStyle = e.enraged ? '#ff9c92' : '#ffd89a';
+          sctx.textAlign = 'center';
+          sctx.fillText(tag, sx, baseY - (topBossBarVisible ? 6 : 14));
+          sctx.restore();
+
+          if (!topBossBarVisible) {
+            const bw = 72;
+            const bx = sx - bw * 0.5;
+            const by = baseY - 6;
+            sctx.fillStyle = 'rgba(0,0,0,0.72)';
+            sctx.fillRect(bx, by, bw, 6);
+            sctx.fillStyle = '#e84852';
+            sctx.fillRect(bx + 1, by + 1, (bw - 2) * Math.max(0, e.hp / e.maxHp), 4);
+          }
+        } else {
+          const bw = 52;
+          const bx = sx - bw * 0.5;
+          const by = baseY;
+          sctx.save();
+          sctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+          sctx.textAlign = 'center';
+          sctx.fillStyle = e.isDemon ? '#e4b8ff' : '#f2e8d4';
+          sctx.shadowColor = 'rgba(0,0,0,0.9)';
+          sctx.shadowBlur = 3;
+          sctx.fillText(`${e.name}·${e.realmLabel || '妖兽'}`, sx, by - 4);
+          sctx.restore();
+
+          sctx.fillStyle = 'rgba(0,0,0,0.68)';
+          sctx.fillRect(bx, by, bw, 5);
+          sctx.fillStyle = e.isDemon ? '#cc78ff' : '#ff5e62';
+          sctx.fillRect(bx + 1, by + 1, (bw - 2) * Math.max(0, e.hp / e.maxHp), 3);
+        }
       }
     }
 
@@ -2261,7 +3069,14 @@
       const p = this.player;
       const b = this.bonuses || XX.computeEquipmentBonuses(this.equipment.equipped);
       const t = this._getHeroTier();
-      const bob = isPreview ? Math.sin(this.elapsed * 2.5) * 3 : (p.moving ? Math.abs(Math.sin(p.walkCycle * 1.1)) * -4 : Math.sin(this.elapsed * 2.6) * 2.5);
+      const levitate = (!isPreview && p.meditating) ? (16 + Math.sin(this.elapsed * 2.4) * 3.5) : 0;
+      const bob = isPreview
+        ? Math.sin(this.elapsed * 2.5) * 3
+        : levitate > 0
+        ? -levitate
+        : p.moving
+        ? Math.abs(Math.sin(p.walkCycle * 1.1)) * -4
+        : Math.sin(this.elapsed * 2.6) * 2.5;
       const drawH = PB.DRAW_H * scale;
 
       // 1. Ground realm aura rings (0=none, 1=faint cyan, 2=bright cyan, 3=gold+cyan dual!)
@@ -2311,8 +3126,35 @@
         }
       }
 
-      // 2. Soft contact shadow
-      this._drawSoftShadow(sctx, sx, sy, 32 * scale, 12 * scale, 0.42);
+      // 1b. Levitating meditation glowing foot halo
+      if (levitate > 0) {
+        const medKey = p.realmIndex >= 3 ? 'vfx_aura_gold' : 'vfx_aura_cyan';
+        const medSpr = this.art.get(medKey);
+        const pulse = 0.78 + Math.sin(this.elapsed * 3.8) * 0.22;
+        const msz = 112 * scale * (0.94 + Math.sin(this.elapsed * 2.4) * 0.08);
+        if (medSpr) {
+          sctx.save();
+          sctx.translate(sx, sy);
+          sctx.scale(1, 0.52);
+          sctx.rotate(this.elapsed * 0.9);
+          sctx.globalAlpha = 0.82 * pulse;
+          sctx.drawImage(medSpr.img, -msz * 0.5, -msz * 0.5, msz, msz);
+          sctx.restore();
+          if (ectx) {
+            ectx.save();
+            ectx.translate(sx, sy);
+            ectx.scale(1, 0.52);
+            ectx.rotate(this.elapsed * 0.9);
+            ectx.globalAlpha = 0.72 * pulse;
+            ectx.drawImage(medSpr.img, -msz * 0.46, -msz * 0.46, msz * 0.92, msz * 0.92);
+            ectx.restore();
+          }
+        }
+      }
+
+      // 2. Soft contact shadow (shrinks subtly while levitating)
+      const shScale = Math.max(0.65, 1 - levitate * 0.012);
+      this._drawSoftShadow(sctx, sx, sy, 32 * scale * shScale, 12 * scale * shScale, 0.42 * shScale);
 
       // 3. Back-orbiting Relic (bagua / lotus_wheel)
       if (b.relic && (b.relic.orbitMode === 'backSpin' || b.relic.orbitMode === 'backHalo')) {
@@ -2334,8 +3176,9 @@
         }
       }
 
-      // 4. Floating flying sword(s) behind hero
-      if (b.weapon && b.weapon.visualKey && b.weapon.floatingCount > 0) {
+      // 4. Static preview flying sword(s) behind hero ONLY inside C drawer preview
+      // (In-world flying swords are driven dynamically by this.swordAgents!)
+      if (isPreview && b.weapon && b.weapon.visualKey && b.weapon.floatingCount > 0) {
         const fc = b.weapon.floatingCount;
         for (let i = 0; i < fc; i++) {
           const side = fc === 1 ? -p.facing : (i === 0 ? -1 : 1);
@@ -2389,6 +3232,67 @@
         }
       }
 
+      // 6b. relic_lotus_wheel: 3 delicate orbiting golden lotus petals
+      if (b.relic && b.relic.id === 'relic_lotus_wheel') {
+        for (let i = 0; i < 3; i++) {
+          const ang = this.elapsed * 1.9 + (i * Math.PI * 2) / 3;
+          const px = sx + Math.cos(ang) * 46 * scale;
+          const py = sy - 50 * scale + Math.sin(ang) * 18 * scale + bob;
+          const drawPetal = (ctx, isEm) => {
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(ang + Math.PI * 0.5);
+            ctx.globalAlpha = isEm ? 0.72 : 0.9;
+            ctx.fillStyle = isEm ? '#ffd86b' : '#fff0b2';
+            ctx.strokeStyle = '#e8a82e';
+            ctx.lineWidth = 1.1 * scale;
+            ctx.beginPath();
+            ctx.moveTo(0, -10 * scale);
+            ctx.quadraticCurveTo(7 * scale, -2 * scale, 0, 10 * scale);
+            ctx.quadraticCurveTo(-7 * scale, -2 * scale, 0, -10 * scale);
+            ctx.closePath();
+            ctx.fill();
+            if (!isEm) ctx.stroke();
+            ctx.restore();
+          };
+          drawPetal(sctx, false);
+          if (ectx) drawPetal(ectx, true);
+        }
+      }
+
+      // 6c. relic_bagua: pulsing golden hexagonal rune flash on block/deflect
+      if (!isPreview && this.baguaFlash > 0) {
+        const bt = 1 - Math.min(1, this.baguaFlash / 0.48);
+        const rad = (54 + bt * 38) * scale;
+        const alpha = (1 - bt) * 0.92;
+        const cy = sy - 54 * scale + bob;
+        const drawHex = (ctx, rot, r, lw) => {
+          ctx.save();
+          ctx.translate(sx, cy);
+          ctx.rotate(rot);
+          ctx.strokeStyle = '#ffe066';
+          ctx.lineWidth = lw;
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * r;
+            const hy = Math.sin(a) * r;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawHex(sctx, bt * 0.5, rad, 3.2 * scale);
+        drawHex(sctx, -bt * 0.5 + Math.PI / 6, rad * 0.72, 1.8 * scale);
+        if (ectx) {
+          drawHex(ectx, bt * 0.5, rad, 4.2 * scale);
+          drawHex(ectx, -bt * 0.5 + Math.PI / 6, rad * 0.72, 2.4 * scale);
+        }
+      }
+
       // 7. Jade Shield Dome [Q]
       if (!isPreview && p.shieldTimer > 0) {
         const dome = this.art.get('vfx_shield_dome');
@@ -2396,12 +3300,12 @@
         if (dome) {
           sctx.save();
           sctx.globalAlpha = 0.68 * pulse;
-          sctx.drawImage(dome.img, sx - 68 * scale, sy - 118 * scale, 136 * scale, 128 * scale);
+          sctx.drawImage(dome.img, sx - 68 * scale, sy - 118 * scale + bob, 136 * scale, 128 * scale);
           sctx.restore();
           if (ectx) {
             ectx.save();
             ectx.globalAlpha = 0.58 * pulse;
-            ectx.drawImage(dome.img, sx - 66 * scale, sy - 116 * scale, 132 * scale, 124 * scale);
+            ectx.drawImage(dome.img, sx - 66 * scale, sy - 116 * scale + bob, 132 * scale, 124 * scale);
             ectx.restore();
           }
         }
@@ -2415,6 +3319,7 @@
       if (prop.fadeBehind && this.player.y < prop.y && Math.abs(this.player.x - prop.x) < 110 && this.player.y > prop.y - prop.drawH * 0.9) {
         alpha = 0.44;
       }
+      this._drawSoftShadow(sctx, sx, sy, prop.shadowRx || 42, prop.shadowRy || 16, 0.36 * alpha);
       this.art.drawSprite(sctx, prop.key, sx, sy, prop.drawH, { alpha });
     }
 
@@ -2427,23 +3332,37 @@
         this._drawTaperedRibbon(ectx, r.pts, camX, camY, r.width * 0.85, r.outerCol, r.coreCol, a * 0.9);
       }
 
-      // Hand-painted slash arcs
+      // Hand-painted weapon-tinted slash arcs
       for (let i = 0; i < this.slashes.length; i++) {
         const sl = this.slashes[i];
         const a = Math.max(0, sl.life / sl.maxLife);
-        const e = this.art.get(sl.key);
-        if (!e) continue;
         const sx = sl.x - camX;
         const sy = sl.y - camY;
-        [sctx, ectx].forEach((ctx, idx) => {
-          ctx.save();
-          ctx.translate(sx, sy);
-          ctx.rotate(sl.angle);
-          if (sl.flip) ctx.scale(1, -1);
-          ctx.globalAlpha = idx === 0 ? a * 0.88 : a * 0.72;
-          ctx.drawImage(e.img, -sl.size * 0.5, -sl.size * 0.5, sl.size, sl.size);
-          ctx.restore();
-        });
+        const palette = sl.palette || 'cyan';
+        if (this.art.drawTintedVfx) {
+          this.art.drawTintedVfx(sctx, sl.key, palette, sx, sy, sl.size, sl.size, {
+            angle: sl.angle,
+            flipY: sl.flip,
+            alpha: a * 0.88,
+          });
+          this.art.drawTintedVfx(ectx, sl.key, palette, sx, sy, sl.size, sl.size, {
+            angle: sl.angle,
+            flipY: sl.flip,
+            alpha: a * 0.72,
+          });
+        } else {
+          const e = this.art.get(sl.key);
+          if (!e) continue;
+          [sctx, ectx].forEach((ctx, idx) => {
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.rotate(sl.angle);
+            if (sl.flip) ctx.scale(1, -1);
+            ctx.globalAlpha = idx === 0 ? a * 0.88 : a * 0.72;
+            ctx.drawImage(e.img, -sl.size * 0.5, -sl.size * 0.5, sl.size, sl.size);
+            ctx.restore();
+          });
+        }
       }
     }
 
@@ -2480,7 +3399,17 @@
         this._drawTaperedRibbon(sctx, pr.trail, camX, camY, 14, pr.outerCol, pr.coreCol, 0.65);
         const sx = pr.x - camX;
         const sy = pr.y - camY;
-        if (wave) {
+        if (this.art.drawTintedVfx) {
+          const pal = pr.palette || 'cyan';
+          this.art.drawTintedVfx(sctx, 'vfx_qi_wave', pal, sx, sy, 96, 72, {
+            angle: pr.angle,
+            alpha: 0.95,
+          });
+          this.art.drawTintedVfx(ectx, 'vfx_qi_wave', pal, sx, sy, 96, 72, {
+            angle: pr.angle,
+            alpha: 0.78,
+          });
+        } else if (wave) {
           [sctx, ectx].forEach((ctx, idx) => {
             ctx.save();
             ctx.translate(sx, sy);
@@ -2725,6 +3654,30 @@
       }
       ctx.restore();
 
+      // 1b. Compact Top-left Quest Tracker (right beneath Realm/XP panel at y=104)
+      const quest = XX.getCurrentQuest ? XX.getCurrentQuest(this) : null;
+      const questBottomY = quest ? this._renderQuestTracker(ctx, quest) : 96;
+
+      // 1c. Subtle combo counter badge when comboHits >= 2
+      if (this.comboHits >= 2) {
+        const critBonus = Math.min(12, this.comboHits);
+        ctx.save();
+        roundRectPath(ctx, 16, questBottomY + 8, 132, 28, 14);
+        ctx.fillStyle = 'rgba(34, 22, 10, 0.84)';
+        ctx.fill();
+        ctx.strokeStyle = this.comboHits >= 10 ? '#ffe468' : 'rgba(235, 184, 92, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#ffe878';
+        ctx.fillText(`${this.comboHits} 连击`, 28, questBottomY + 26);
+        ctx.font = '11px "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#ffcb88';
+        ctx.textAlign = 'right';
+        ctx.fillText(`暴击+${critBonus}%`, 136, questBottomY + 26);
+        ctx.restore();
+      }
+
       // 2. Top-center: Boss bar OR Tribulation banner OR Pulsing [T] button
       const boss = this.enemies.find((e) => e.isBoss);
       if (this.tribulation.isActive() && this.tribulation.config) {
@@ -2753,12 +3706,17 @@
         ctx.restore();
       } else if (XX.canBreakthroughMajor(p.realmIndex, p.subLevel, p.xp)) {
         const pulse = 0.8 + Math.sin(this.elapsed * 6.5) * 0.2;
+        const hoveredT =
+          this.mouseScreenX >= CANVAS_W * 0.5 - 125 &&
+          this.mouseScreenX <= CANVAS_W * 0.5 + 125 &&
+          this.mouseScreenY >= 16 &&
+          this.mouseScreenY <= 60;
         ctx.save();
         roundRectPath(ctx, CANVAS_W * 0.5 - 125, 16, 250, 44, 22);
-        ctx.fillStyle = `rgba(92, 58, 12, ${0.88 * pulse})`;
+        ctx.fillStyle = hoveredT ? `rgba(128, 82, 16, 0.94)` : `rgba(92, 58, 12, ${0.88 * pulse})`;
         ctx.fill();
-        ctx.strokeStyle = '#ffe278';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = hoveredT ? '#fff6b0' : '#ffe278';
+        ctx.lineWidth = hoveredT ? 2.8 : 2.2;
         ctx.stroke();
         ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
         ctx.fillStyle = '#fff5c0';
@@ -2772,20 +3730,25 @@
         roundRectPath(ctx, bx - 10, 12, bw + 20, 48, 10);
         ctx.fillStyle = 'rgba(18, 10, 14, 0.86)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(220, 110, 92, 0.72)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = boss.enraged ? 'rgba(255, 86, 78, 0.92)' : 'rgba(220, 110, 92, 0.72)';
+        ctx.lineWidth = boss.enraged ? 2.2 : 1.6;
         ctx.stroke();
         ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
-        ctx.fillStyle = '#ffd2a6';
+        ctx.fillStyle = boss.enraged ? '#ff9e92' : '#ffd2a6';
         ctx.textAlign = 'center';
-        ctx.fillText(`${boss.name}   ${Math.max(0, Math.round(boss.hp))} / ${boss.maxHp}`, CANVAS_W * 0.5, 32);
+        ctx.fillText(`${boss.enraged ? '【狂暴】' : ''}${boss.name}   ${Math.max(0, Math.round(boss.hp))} / ${boss.maxHp}`, CANVAS_W * 0.5, 32);
         ctx.fillStyle = 'rgba(255,255,255,0.12)';
         roundRectPath(ctx, bx, 40, bw, 11, 5);
         ctx.fill();
-        ctx.fillStyle = '#e84852';
+        ctx.fillStyle = boss.enraged ? '#ff3842' : '#e84852';
         roundRectPath(ctx, bx, 40, Math.max(2, bw * (boss.hp / boss.maxHp)), 11, 5);
         ctx.fill();
         ctx.restore();
+      }
+
+      // 2b. Golden directional quest arrow orbiting hero when targetPos > 120px away on same map
+      if (quest && quest.targetPos && (!quest.mapId || quest.mapId === this.mapId) && this.state === STATES.PLAYING && this.defeatTimer <= 0) {
+        this._renderQuestArrow(ctx, quest);
       }
 
       // 3. Top-right Circular Live Minimap + Render Mode pill
@@ -2794,7 +3757,7 @@
       // 4. Bottom-left HP & MP Orbs
       this._renderOrbs(ctx);
 
-      // 5. Bottom-center Skill & Pill Slots
+      // 5. Bottom-center Interactive Skill & Pill Slots + Hover Tooltip
       this._renderActionBar(ctx, skills);
 
       // 6. Floating combat texts
@@ -2812,14 +3775,16 @@
       }
       ctx.restore();
 
-      // 7. Context Interaction Prompt
+      // 7. Context Interaction Prompt (lifted above action-bar tooltip when hovering a slot)
       const act = this.getNearestInteractable();
       if (act && this.state === STATES.PLAYING && this.defeatTimer <= 0) {
         ctx.save();
         ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
         const tw = ctx.measureText(act.prompt).width + 30;
         const px = CANVAS_W * 0.5 - tw * 0.5;
-        const py = CANVAS_H - 122;
+        const py = this._hoveredAction
+          ? Math.min(CANVAS_H - 122, (this._hoveredActionTop || CANVAS_H - 150) - 40)
+          : CANVAS_H - 122;
         roundRectPath(ctx, px, py, tw, 30, 15);
         ctx.fillStyle = 'rgba(14, 18, 26, 0.86)';
         ctx.fill();
@@ -2854,6 +3819,126 @@
         ctx.shadowBlur = 12;
         ctx.textAlign = 'center';
         ctx.fillText('破碎虚空 · 窥见灵界', CANVAS_W * 0.5, CANVAS_H * 0.46);
+        ctx.restore();
+      }
+    }
+
+    _wrapText(ctx, text, maxWidth) {
+      if (!text) return [];
+      const lines = [];
+      let line = '';
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '\n') {
+          lines.push(line);
+          line = '';
+          continue;
+        }
+        const test = line + ch;
+        if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+          lines.push(line);
+          line = ch;
+        } else {
+          line = test;
+        }
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    _renderQuestTracker(ctx, quest) {
+      ctx.save();
+      ctx.font = '11px "Microsoft YaHei", sans-serif';
+      const detailLines = this._wrapText(ctx, quest.detail || '', 260).slice(0, 2);
+      const cardX = 16;
+      const cardY = 104;
+      const cardW = 290;
+      const cardH = 38 + detailLines.length * 16 + 8;
+
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 10);
+      ctx.fillStyle = 'rgba(13, 16, 24, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224, 188, 104, 0.58)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Gold left accent bar
+      ctx.fillStyle = '#ffd86b';
+      roundRectPath(ctx, cardX + 6, cardY + 10, 3, cardH - 20, 2);
+      ctx.fill();
+
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#ffe280';
+      ctx.fillText(`◈ ${quest.title || '道途指引'}`, cardX + 16, cardY + 23);
+
+      if (quest.progressText) {
+        ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#7effea';
+        ctx.textAlign = 'right';
+        ctx.fillText(quest.progressText, cardX + cardW - 12, cardY + 23);
+        ctx.textAlign = 'left';
+      }
+
+      ctx.font = '11px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#ded8c8';
+      for (let i = 0; i < detailLines.length; i++) {
+        ctx.fillText(detailLines[i], cardX + 16, cardY + 41 + i * 16);
+      }
+      ctx.restore();
+      return cardY + cardH;
+    }
+
+    _renderQuestArrow(ctx, quest) {
+      const p = this.player;
+      const tx = quest.targetPos.x;
+      const ty = quest.targetPos.y;
+      const d = dist(p.x, p.y, tx, ty);
+      if (d <= 120) return;
+      const ang = Math.atan2(ty - p.y, tx - p.x);
+      const pulse = 0.78 + Math.sin(this.elapsed * 5.2) * 0.22;
+      const heroSx = p.x - this.camX;
+      const heroSy = p.y - this.camY - 40;
+      const ax = heroSx + Math.cos(ang) * 70;
+      const ay = heroSy + Math.sin(ang) * 52;
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.globalAlpha = pulse;
+      ctx.shadowColor = 'rgba(255, 204, 72, 0.85)';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#ffe066';
+      ctx.strokeStyle = '#5c3c08';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-7, -7);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-7, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      if (quest.targetLabel) {
+        const text = `${quest.targetLabel} ${Math.round(d / 10)}丈`;
+        ctx.save();
+        ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+        const lw = ctx.measureText(text).width + 12;
+        const lh = 17;
+        const lx = clamp(heroSx + Math.cos(ang) * 102, lw * 0.5 + 8, CANVAS_W - lw * 0.5 - 8);
+        const ly = clamp(heroSy + Math.sin(ang) * 76, lh * 0.5 + 8, CANVAS_H - lh * 0.5 - 8);
+        ctx.globalAlpha = 0.92;
+        roundRectPath(ctx, lx - lw * 0.5, ly - lh * 0.5, lw, lh, 8);
+        ctx.fillStyle = 'rgba(12, 16, 24, 0.80)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 218, 108, 0.58)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffe896';
+        ctx.fillText(text, lx, ly + 0.5);
         ctx.restore();
       }
     }
@@ -2966,30 +4051,131 @@
     _renderActionBar(ctx, skills) {
       const p = this.player;
       const slots = [
-        { k: 'J', name: '挥斩', cd: p.attackCd, max: PB.ATTACK_CD, unlocked: true, col: '#e8dfc6' },
-        { k: 'K', name: '剑气', cd: p.qiCd, max: PB.QI_CD, unlocked: skills.qiWave, col: '#68f2ff' },
-        { k: 'Q', name: '护盾', cd: p.shieldCd, max: PB.SHIELD_CD, unlocked: skills.shield, col: '#78ffde' },
-        { k: 'L', name: '万剑', cd: p.lotusCd, max: PB.LOTUS_CD, unlocked: skills.lotus, col: '#ffe278' },
-        { k: 'Sp', name: '御风', cd: p.dashCd, max: PB.DASH_CD, unlocked: true, col: '#9ee8ff' },
+        {
+          id: 'attack',
+          k: 'J',
+          name: '挥斩',
+          cd: p.attackCd,
+          max: PB.ATTACK_CD,
+          unlocked: true,
+          col: '#e8dfc6',
+          title: '灵剑挥斩 [J]',
+          lines: [
+            `灵力消耗：无 · 冷却 ${PB.ATTACK_CD.toFixed(2)}s`,
+            skills.combo3 ? '炼气三连斩（第三击必暴+击退）' : '基础挥击 · 按住 J 持续连斩',
+          ],
+        },
+        {
+          id: 'qi',
+          k: 'K',
+          name: '剑气',
+          cd: p.qiCd,
+          max: PB.QI_CD,
+          unlocked: skills.qiWave,
+          col: '#68f2ff',
+          title: '青霜剑气 [K / 右键]',
+          lines: skills.qiWave
+            ? [`灵力消耗：${PB.QI_MP} · 冷却 ${PB.QI_CD.toFixed(2)}s`, `穿透伤害：${Math.round(p.atk * 2.15 * (this.progress.talkedSectMaster ? 1.15 : 1))}（随飞剑变色）`]
+            : ['解锁条件：筑基期', `灵力消耗：${PB.QI_MP} · 远程穿透剑气`],
+        },
+        {
+          id: 'shield',
+          k: 'Q',
+          name: '护盾',
+          cd: p.shieldCd,
+          max: PB.SHIELD_CD,
+          unlocked: skills.shield,
+          col: '#78ffde',
+          title: '玄光护体盾 [Q]',
+          lines: skills.shield
+            ? [`灵力消耗：${PB.SHIELD_MP} · 持续 ${PB.SHIELD_DURATION.toFixed(1)}s`, skills.shieldDeflect ? '减伤 65% · 重击/锁魂雷弹反+回灵' : '减伤 65% · 筑基后进阶反震波']
+            : ['解锁条件：炼气五层', `灵力消耗：${PB.SHIELD_MP} · 减伤 65%`],
+        },
+        {
+          id: 'lotus',
+          k: 'L',
+          name: '万剑',
+          cd: p.lotusCd,
+          max: PB.LOTUS_CD,
+          unlocked: skills.lotus,
+          col: '#ffe278',
+          title: '金莲万剑阵 [L]',
+          lines: skills.lotus
+            ? [`灵力消耗：${PB.LOTUS_MP} · 冷却 ${PB.LOTUS_CD.toFixed(1)}s`, '八剑环绕斩击 · 终爆 3.4× 攻击']
+            : ['解锁条件：金丹期', `灵力消耗：${PB.LOTUS_MP} · 大范围剑阵`],
+        },
+        {
+          id: 'dash',
+          k: 'Sp',
+          name: '御风',
+          cd: p.dashCd,
+          max: PB.DASH_CD,
+          unlocked: true,
+          col: '#9ee8ff',
+          title: '御风步 [Space]',
+          lines: [`灵力消耗：${PB.DASH_MP} · 冷却 ${PB.DASH_CD.toFixed(2)}s`, '瞬步闪避 · 附带无敌帧'],
+        },
       ];
       const pills = [
-        { k: '1', name: '回春', cnt: this.inventory.pills.heal_pill || 0, cd: p.pillHealCd, max: PB.PILL_CD, col: '#78ffb8' },
-        { k: '2', name: '聚灵', cnt: this.inventory.pills.qi_pill || 0, cd: p.pillQiCd, max: PB.PILL_CD, col: '#68d8ff' },
-        { k: '3', name: '筑基', cnt: this.inventory.pills.foundation_pill || 0, cd: 0, max: 1, col: '#ffd26e' },
-        { k: '4', name: '结金', cnt: this.inventory.pills.goldcore_pill || 0, cd: 0, max: 1, col: '#e89eff' },
+        {
+          id: 'heal_pill',
+          k: '1',
+          name: '回春',
+          cnt: this.inventory.pills.heal_pill || 0,
+          cd: p.pillHealCd,
+          max: PB.PILL_CD,
+          col: '#78ffb8',
+          title: '回春丹 [1]',
+          lines: [`持有：${this.inventory.pills.heal_pill || 0} / 9 · 冷却 ${PB.PILL_CD.toFixed(0)}s`, '瞬回 45% 最大气血'],
+        },
+        {
+          id: 'qi_pill',
+          k: '2',
+          name: '聚灵',
+          cnt: this.inventory.pills.qi_pill || 0,
+          cd: p.pillQiCd,
+          max: PB.PILL_CD,
+          col: '#68d8ff',
+          title: '聚灵丹 [2]',
+          lines: [`持有：${this.inventory.pills.qi_pill || 0} / 9 · 冷却 ${PB.PILL_CD.toFixed(0)}s`, '回 55% 灵力 · +120 修为'],
+        },
+        {
+          id: 'foundation_pill',
+          k: '3',
+          name: '筑基',
+          cnt: this.inventory.pills.foundation_pill || 0,
+          cd: 0,
+          max: 1,
+          col: '#ffd26e',
+          title: '筑基丹 [3]',
+          lines: [`持有：${this.inventory.pills.foundation_pill || 0} / 5 · 破境护持`, '渡劫 +25% 雷抗 · 3.5%/s 回血'],
+        },
+        {
+          id: 'goldcore_pill',
+          k: '4',
+          name: '结金',
+          cnt: this.inventory.pills.goldcore_pill || 0,
+          cd: 0,
+          max: 1,
+          col: '#e89eff',
+          title: '结金丹 [4]',
+          lines: [`持有：${this.inventory.pills.goldcore_pill || 0} / 5 · 破境护持`, '渡劫 +25% 雷抗 · 心魔增伤减半'],
+        },
       ];
 
+      this._actionRects = [];
       const totalW = slots.length * 56 + 18 + pills.length * 52;
       let x = CANVAS_W * 0.5 - totalW * 0.5 + 36;
       const y = CANVAS_H - 68;
+      let hoveredRect = null;
 
-      const drawBox = (bx, by, w, h, keyLabel, name, cd, maxCd, locked, accent, badge) => {
+      const drawBox = (bx, by, w, h, keyLabel, name, cd, maxCd, locked, accent, badge, isHover) => {
         ctx.save();
         roundRectPath(ctx, bx, by, w, h, 8);
-        ctx.fillStyle = locked ? 'rgba(18, 18, 24, 0.72)' : 'rgba(16, 18, 26, 0.86)';
+        ctx.fillStyle = isHover ? 'rgba(32, 38, 52, 0.94)' : locked ? 'rgba(18, 18, 24, 0.72)' : 'rgba(16, 18, 26, 0.86)';
         ctx.fill();
-        ctx.strokeStyle = locked ? 'rgba(120, 120, 130, 0.45)' : accent;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isHover ? '#fff2a8' : locked ? 'rgba(120, 120, 130, 0.45)' : accent;
+        ctx.lineWidth = isHover ? 2.2 : 1.6;
         ctx.stroke();
 
         if (!locked && cd > 0.05) {
@@ -3019,16 +4205,65 @@
         ctx.restore();
       };
 
+      const mx = this.mouseScreenX;
+      const my = this.mouseScreenY;
+
       for (let i = 0; i < slots.length; i++) {
         const s = slots[i];
-        drawBox(x, y, 50, 50, s.k, s.name, s.cd, s.max, !s.unlocked, s.col, null);
+        const rect = { x, y, w: 50, h: 50, kind: 'skill', id: s.id, title: s.title, accent: s.col, locked: !s.unlocked, lines: s.lines };
+        this._actionRects.push(rect);
+        const isHover = mx >= x && mx <= x + 50 && my >= y && my <= y + 50;
+        if (isHover) hoveredRect = rect;
+        drawBox(x, y, 50, 50, s.k, s.name, s.cd, s.max, !s.unlocked, s.col, null, isHover);
         x += 56;
       }
       x += 16;
       for (let i = 0; i < pills.length; i++) {
         const pl = pills[i];
-        drawBox(x, y, 48, 50, pl.k, pl.name, pl.cd, pl.max, pl.cnt <= 0 && pl.cd <= 0, pl.col, pl.cnt);
+        const locked = pl.cnt <= 0 && pl.cd <= 0;
+        const rect = { x, y, w: 48, h: 50, kind: 'pill', id: pl.id, title: pl.title, accent: pl.col, locked, lines: pl.lines };
+        this._actionRects.push(rect);
+        const isHover = mx >= x && mx <= x + 48 && my >= y && my <= y + 50;
+        if (isHover) hoveredRect = rect;
+        drawBox(x, y, 48, 50, pl.k, pl.name, pl.cd, pl.max, locked, pl.col, pl.cnt, isHover);
         x += 52;
+      }
+
+      // Crisp hover tooltip card above hovered slot
+      this._hoveredAction = hoveredRect && this.state === STATES.PLAYING ? hoveredRect : null;
+      this._hoveredActionTop = 0;
+      if (this._hoveredAction) {
+        ctx.save();
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+        let maxW = ctx.measureText(hoveredRect.title).width;
+        ctx.font = '11px "Microsoft YaHei", sans-serif';
+        for (let i = 0; i < hoveredRect.lines.length; i++) {
+          const lw = ctx.measureText(hoveredRect.lines[i]).width;
+          if (lw > maxW) maxW = lw;
+        }
+        const tw = maxW + 24;
+        const th = 26 + hoveredRect.lines.length * 16 + 8;
+        const tx = clamp(hoveredRect.x + hoveredRect.w * 0.5 - tw * 0.5, 16, CANVAS_W - tw - 16);
+        const ty = hoveredRect.y - th - 10;
+        this._hoveredActionTop = ty;
+
+        roundRectPath(ctx, tx, ty, tw, th, 9);
+        ctx.fillStyle = 'rgba(11, 14, 22, 0.94)';
+        ctx.fill();
+        ctx.strokeStyle = hoveredRect.locked ? 'rgba(160, 160, 175, 0.65)' : hoveredRect.accent;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = hoveredRect.locked ? '#cfd2dc' : hoveredRect.accent;
+        ctx.fillText(hoveredRect.title, tx + 12, ty + 20);
+
+        ctx.font = '11px "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#e8e2d2';
+        for (let i = 0; i < hoveredRect.lines.length; i++) {
+          ctx.fillText(hoveredRect.lines[i], tx + 12, ty + 38 + i * 16);
+        }
+        ctx.restore();
       }
     }
 

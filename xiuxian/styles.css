@@ -99,6 +99,35 @@ html, body {
   color: #94fff0;
 }
 
+#btnDrawer {
+  position: relative;
+}
+
+.notify-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffe67a 0%, #ff4d42 58%, #b31919 100%);
+  border: 1.5px solid #13161d;
+  box-shadow: 0 0 8px rgba(255, 92, 68, 0.9), 0 0 3px rgba(255, 224, 118, 0.9);
+  pointer-events: none;
+  animation: notifyPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes notifyPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 6px rgba(255, 92, 68, 0.85), 0 0 2px rgba(255, 224, 118, 0.85);
+  }
+  50% {
+    transform: scale(1.24);
+    box-shadow: 0 0 12px rgba(255, 116, 72, 1), 0 0 6px rgba(255, 232, 130, 1);
+  }
+}
+
 .gold-btn {
   background: linear-gradient(180deg, #e8b84e, #a8741e);
   color: #1c1204;
@@ -145,7 +174,7 @@ html, body {
   background: #0a0d12;
 }
 
-.stage canvas {
+.stage > canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -182,7 +211,8 @@ html, body {
 }
 
 .title-overlay {
-  background: radial-gradient(circle at 50% 44%, rgba(16, 30, 38, 0.42), rgba(7, 9, 14, 0.88));
+  background: radial-gradient(circle at 50% 44%, rgba(16, 30, 38, 0.16), rgba(7, 9, 14, 0.42));
+  backdrop-filter: blur(1px);
 }
 
 .title-card {
@@ -191,8 +221,9 @@ html, body {
   padding: 36px 32px;
   border-radius: 14px;
   border: 1.5px solid rgba(226, 188, 104, 0.72);
-  background: linear-gradient(180deg, rgba(16, 20, 28, 0.88), rgba(10, 12, 18, 0.94));
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  background: rgba(12, 16, 24, 0.78);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
 }
 
 .title-crest {
@@ -264,7 +295,7 @@ html, body {
 }
 
 .dialog-card {
-  width: min(620px, 88%);
+  width: min(640px, 88%);
   background: linear-gradient(180deg, rgba(16, 20, 28, 0.94), rgba(10, 12, 18, 0.96));
   border: 1.5px solid rgba(226, 188, 104, 0.72);
   border-radius: 12px;
@@ -272,6 +303,33 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  cursor: pointer;
+}
+
+.dialog-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.dialog-portrait {
+  position: static;
+  display: block;
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 2px solid #c99a49;
+  background: radial-gradient(circle at 50% 35%, #2a3342 0%, #141922 72%, #0c0f16 100%);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 226, 138, 0.28);
+}
+
+.dialog-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .dialog-card h3 {
@@ -531,6 +589,21 @@ html, body {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+
+.upgrade-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: #b7ffdf;
+  background: rgba(28, 152, 108, 0.34);
+  border: 1px solid rgba(92, 242, 182, 0.72);
+  box-shadow: 0 0 8px rgba(68, 228, 166, 0.25);
+  white-space: nowrap;
 }
 
 .modal-card {

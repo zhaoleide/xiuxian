@@ -120,6 +120,7 @@
       visualKey: null,
       floatingCount: 0,
       vfx: {
+        palette: 'white',
         slashKey: 'vfx_slash_cyan',
         slashColor: '#f2f0e6',
         ribbonOuter: '#e5e0cf',
@@ -138,6 +139,7 @@
       visualKey: 'wpn_iron',
       floatingCount: 1,
       vfx: {
+        palette: 'cyan',
         slashKey: 'vfx_slash_cyan',
         slashColor: '#88f7e8',
         ribbonOuter: '#42d8cc',
@@ -156,6 +158,7 @@
       visualKey: 'wpn_frost',
       floatingCount: 1,
       vfx: {
+        palette: 'frost',
         slashKey: 'vfx_slash_cyan',
         slashColor: '#72dbff',
         ribbonOuter: '#2cb6ff',
@@ -174,6 +177,7 @@
       visualKey: 'wpn_thunder',
       floatingCount: 1,
       vfx: {
+        palette: 'thunder',
         slashKey: 'vfx_slash_gold',
         slashColor: '#d494ff',
         ribbonOuter: '#9b4dff',
@@ -192,6 +196,7 @@
       visualKey: 'wpn_lotus_twin',
       floatingCount: 2,
       vfx: {
+        palette: 'gold',
         slashKey: 'vfx_slash_gold',
         slashColor: '#ffe078',
         ribbonOuter: '#f5b832',

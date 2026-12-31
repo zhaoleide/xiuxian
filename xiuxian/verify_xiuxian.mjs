@@ -45,11 +45,48 @@ function loadScripts(sandbox, names) {
   }
 }
 
-function readPngSize(filePath) {
+function readWebpSize(filePath) {
+  const stat = fs.statSync(filePath);
+  assert.ok(stat.size > 0, `WebP file empty: ${filePath}`);
   const buf = fs.readFileSync(filePath);
-  assert.ok(buf.length > 24, `PNG too small: ${filePath}`);
-  assert.equal(buf.subarray(1, 4).toString('ascii'), 'PNG', `Not PNG: ${filePath}`);
-  return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  assert.ok(buf.length >= 20, `WebP too small: ${filePath}`);
+  assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `Not RIFF: ${filePath}`);
+  assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP', `Not WEBP: ${filePath}`);
+
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const fourcc = buf.subarray(offset, offset + 4).toString('ascii');
+    const chunkSize = buf.readUInt32LE(offset + 4);
+    const dataStart = offset + 8;
+    if (dataStart + chunkSize > buf.length) break;
+
+    if (fourcc === 'VP8X' && chunkSize >= 10) {
+      const w = 1 + (buf[dataStart + 4] | (buf[dataStart + 5] << 8) | (buf[dataStart + 6] << 16));
+      const h = 1 + (buf[dataStart + 7] | (buf[dataStart + 8] << 8) | (buf[dataStart + 9] << 16));
+      assert.ok(w > 0 && h > 0, `Invalid VP8X dimensions in ${filePath}`);
+      return { w, h };
+    }
+    if (fourcc === 'VP8L' && chunkSize >= 5) {
+      assert.equal(buf[dataStart], 0x2f, `Invalid VP8L signature in ${filePath}`);
+      const bits = buf.readUInt32LE(dataStart + 1);
+      const w = (bits & 0x3fff) + 1;
+      const h = ((bits >>> 14) & 0x3fff) + 1;
+      assert.ok(w > 0 && h > 0, `Invalid VP8L dimensions in ${filePath}`);
+      return { w, h };
+    }
+    if (fourcc === 'VP8 ' && chunkSize >= 10) {
+      assert.equal(buf[dataStart] & 1, 0, `Expected VP8 keyframe in ${filePath}`);
+      assert.equal(buf[dataStart + 3], 0x9d, `Invalid VP8 start code byte 0 in ${filePath}`);
+      assert.equal(buf[dataStart + 4], 0x01, `Invalid VP8 start code byte 1 in ${filePath}`);
+      assert.equal(buf[dataStart + 5], 0x2a, `Invalid VP8 start code byte 2 in ${filePath}`);
+      const w = buf.readUInt16LE(dataStart + 6) & 0x3fff;
+      const h = buf.readUInt16LE(dataStart + 8) & 0x3fff;
+      assert.ok(w > 0 && h > 0, `Invalid VP8 dimensions in ${filePath}`);
+      return { w, h };
+    }
+    offset = dataStart + chunkSize + (chunkSize & 1);
+  }
+  assert.fail(`No supported WebP bitstream chunk (VP8 /VP8L/VP8X) found in ${filePath}`);
 }
 
 let passed = 0;
@@ -220,7 +257,8 @@ if (fs.existsSync(path.join(JS_DIR, 'maps.js')) && fs.existsSync(path.join(JS_DI
       onDeflect: () => { deflects += 1; },
       onAscendSuccess: () => { ascended += 1; },
     });
-    const pQi = { x: 1470, y: 740, realmIndex: 1, subLevel: 9, xp: 500, hp: 448, maxHp: 448, mp: 160, maxMp: 205, shieldTimer: 1.0, activeBreakthroughPill: 'foundation_pill' };
+    const qi9Need = XX.getRealmInfo(1, 9).xpNeed;
+    const pQi = { x: 1470, y: 740, realmIndex: 1, subLevel: 9, xp: qi9Need, hp: 448, maxHp: 448, mp: 160, maxMp: 205, shieldTimer: 1.0, activeBreakthroughPill: 'foundation_pill' };
     assert.equal(tc2.applyBreakthroughPill(pQi, 'goldcore_pill').ok, true);
     assert.equal(pQi.activeBreakthroughPill, 'goldcore_pill', 'replaces rather than stacks');
     assert.equal(tc2.start(pQi, map).ok, true);
@@ -243,13 +281,13 @@ if (fs.existsSync(path.join(JS_DIR, 'maps.js')) && fs.existsSync(path.join(JS_DI
     // C. Failure rollback (deduct 20% bottleneck XP, clear pill, full heal at spring)
     let failedInfo = null;
     const tc3 = new XX.TribulationController({ onFail: (info) => { failedInfo = info; } });
-    const pFail = { x: 1470, y: 740, realmIndex: 1, subLevel: 9, xp: 500, hp: 5, maxHp: 448, mp: 10, maxMp: 205, shieldTimer: 0, activeBreakthroughPill: 'foundation_pill' };
+    const pFail = { x: 1470, y: 740, realmIndex: 1, subLevel: 9, xp: qi9Need, hp: 5, maxHp: 448, mp: 10, maxMp: 205, shieldTimer: 0, activeBreakthroughPill: 'foundation_pill' };
     tc3.start(pFail, map);
     tc3.state = 'WAVE_ACTIVE';
     pFail.hp = 0;
     tc3.update(0.05, pFail, map, { livingDemons: 0, lightningResistPct: 0, demonAmpReduction: 0 });
     assert.ok(failedInfo, 'fail callback fired');
-    assert.equal(pFail.xp, 400, 'lost 20% of 500 bottleneck XP');
+    assert.equal(pFail.xp, qi9Need - Math.round(qi9Need * 0.2), `lost 20% of ${qi9Need} bottleneck XP`);
     assert.equal(pFail.hp, pFail.maxHp);
     assert.equal(pFail.mp, pFail.maxMp);
     assert.equal(pFail.activeBreakthroughPill, null);
@@ -301,40 +339,319 @@ if (fs.existsSync(path.join(JS_DIR, 'webgl2_post.js'))) {
   });
 }
 
-// --- 4. Asset completeness & 2x hero resolution ---
-test('Asset completeness and 2x hero frame resolution (>=280px)', () => {
+// --- 4. combat_ai.js headless test ---
+if (!fs.existsSync(path.join(JS_DIR, 'combat_ai.js'))) {
+  console.log('  ⚠ Skipping combat_ai.js test (file not present yet)');
+} else {
+  const { sandbox: aiBox } = makeSandbox();
+  loadScripts(aiBox, ['constants.js', 'maps.js', 'combat_ai.js']);
+  const AI = aiBox.XiuxianGame;
+
+  test('combat_ai separation, walkable leash return, knockback decay, and boss_wolf rotation/enrage', () => {
+    const map = AI.createMap('mortal_valley');
+    const makeEnemy = (id, type, x, y, homeX, homeY) => {
+      const cfg = AI.ENEMY_TYPES[type];
+      return {
+        id,
+        type,
+        name: cfg.name || type,
+        x,
+        y,
+        homeX: homeX ?? x,
+        homeY: homeY ?? y,
+        hp: cfg.hp,
+        maxHp: cfg.hp,
+        atk: cfg.atk,
+        speed: cfg.speed,
+        radius: cfg.radius || 22,
+        aggroRange: cfg.aggroRange || 260,
+        leashRange: cfg.leashRange || 420,
+        attackRange: cfg.attackRange || 52,
+        attackCd: 0.25,
+        attackCdMax: cfg.attackCd || 1.2,
+        windupTimer: 0,
+        walkCycle: 0,
+        state: 'idle',
+        projColor: cfg.projColor,
+        projSpeed: cfg.projSpeed,
+        isBoss: Boolean(cfg.isBoss),
+        isDemon: Boolean(cfg.isDemon),
+        alive: true,
+        hitFlash: 0,
+        kbVx: 0,
+        kbVy: 0,
+        staggerTimer: 0,
+        patrolAngle: 0,
+        patrolTimer: 1.5,
+        aiCooldown: 0.25,
+        aiPattern: 'idle',
+        chargeDirX: 0,
+        chargeDirY: 0,
+        chargeTimer: 0,
+        telegraph: null,
+        enraged: false,
+        realmLabel: cfg.realmLabel || '妖兽',
+        aiStyle: cfg.aiStyle || 'melee',
+        dir: 1,
+        animTime: 0,
+        roared: false,
+      };
+    };
+
+    const hits = [];
+    const makeEngine = (player, enemies) => ({
+      map,
+      player,
+      enemies,
+      enemyProjectiles: [],
+      tribulation: { isActive: () => false, config: null },
+      elapsed: 0,
+      audio: { play: () => {} },
+      toast: () => {},
+      triggerEnemyHit: (dmg, heavy, sx, sy) => hits.push({ dmg, heavy, sx, sy }),
+      _spawnSparks: () => {},
+      addScreenShake: () => {},
+    });
+
+    // A. Enemy-enemy separation pulls overlapping mobs apart
+    const e1 = makeEnemy('m1', 'boar', map.playerSpawn.x + 500, map.playerSpawn.y);
+    const e2 = makeEnemy('m2', 'boar', map.playerSpawn.x + 500, map.playerSpawn.y);
+    const sepEng = makeEngine({ x: 100, y: 100, hp: 160, maxHp: 160, shieldTimer: 0, dead: false }, [e1, e2]);
+    // Ensure spawn point is walkable (fallback to first enemySpawn)
+    if (!map.isWalkable(e1.x, e1.y, 16)) {
+      const sp = map.enemySpawns[0];
+      e1.x = e1.homeX = e2.x = e2.homeX = sp.x;
+      e1.y = e1.homeY = e2.y = e2.homeY = sp.y;
+    }
+    for (let i = 0; i < 20; i++) {
+      sepEng.elapsed += 0.05;
+      AI.updateEnemyAI(0.05, sepEng);
+    }
+    const sepDist = Math.hypot(e1.x - e2.x, e1.y - e2.y);
+    assert.ok(sepDist > 2, `Expected overlapping mobs to separate, got dist=${sepDist.toFixed(2)}`);
+
+    // B. Walkable leash return never steps into blocked water/obstacles
+    let pair = null;
+    for (let y = 180; y < map.height - 180 && !pair; y += 20) {
+      for (let x1 = 180; x1 < map.width - 700 && !pair; x1 += 40) {
+        const x2 = x1 + 520;
+        if (!map.isWalkable(x1, y, 18) || !map.isWalkable(x2, y, 18)) continue;
+        let sawBlocked = false;
+        for (let xm = x1 + 40; xm < x2 - 40; xm += 20) {
+          if (!map.isWalkable(xm, y, 10)) {
+            sawBlocked = true;
+            break;
+          }
+        }
+        if (sawBlocked) pair = { x1, x2, y };
+      }
+    }
+    const leashMob = pair
+      ? makeEnemy('l1', 'boar', pair.x2, pair.y, pair.x1, pair.y)
+      : makeEnemy('l1', 'boar', map.bossSpawn.x, map.bossSpawn.y, map.playerSpawn.x, map.playerSpawn.y);
+    const leashEng = makeEngine({ x: 80, y: 80, hp: 160, maxHp: 160, shieldTimer: 0, dead: false }, [leashMob]);
+    for (let i = 0; i < 120; i++) {
+      leashEng.elapsed += 0.05;
+      AI.updateEnemyAI(0.05, leashEng);
+      assert.equal(
+        map.isWalkable(leashMob.x, leashMob.y, 8),
+        true,
+        `Leash return stepped into blocked area at (${leashMob.x.toFixed(1)}, ${leashMob.y.toFixed(1)})`
+      );
+    }
+
+    // C. Knockback velocity decays cleanly
+    const kbAnchor = map.enemySpawns[0];
+    const kbMob = makeEnemy('k1', 'boar', kbAnchor.x, kbAnchor.y, kbAnchor.x, kbAnchor.y);
+    kbMob.kbVx = 240;
+    kbMob.kbVy = 0;
+    const kbStartX = kbMob.x;
+    const kbEng = makeEngine({ x: 80, y: 80, hp: 160, maxHp: 160, shieldTimer: 0, dead: false }, [kbMob]);
+    for (let i = 0; i < 15; i++) {
+      kbEng.elapsed += 0.05;
+      AI.updateEnemyAI(0.05, kbEng);
+    }
+    assert.ok(Math.abs(kbMob.kbVx) < 60, `Expected kbVx to decay cleanly, got ${kbMob.kbVx}`);
+    assert.ok(kbMob.x !== kbStartX || !map.isWalkable(kbStartX + 10, kbMob.y, 14), 'Expected knockback to displace mob');
+
+    // D. boss_wolf rotates moves and triggers enraged = true below 50% HP
+    const boss = makeEnemy('b1', 'boss_wolf', map.bossSpawn.x, map.bossSpawn.y, map.bossSpawn.x, map.bossSpawn.y);
+    boss.hp = Math.floor(boss.maxHp * 0.45);
+    const bossEng = makeEngine(
+      { x: map.bossSpawn.x - 160, y: map.bossSpawn.y, hp: 500, maxHp: 500, shieldTimer: 0, dead: false },
+      [boss]
+    );
+    const patternsSeen = new Set();
+    for (let i = 0; i < 400; i++) {
+      bossEng.elapsed += 0.05;
+      AI.updateEnemyAI(0.05, bossEng);
+      AI.updateEnemyProjectiles(0.05, bossEng);
+      if (boss.aiPattern && boss.aiPattern !== 'idle' && boss.aiPattern !== 'chase') {
+        patternsSeen.add(boss.aiPattern);
+      }
+      if (boss.enraged && patternsSeen.size >= 3) break;
+    }
+    assert.equal(boss.enraged, true, 'boss_wolf should become enraged below 50% HP');
+    assert.ok(patternsSeen.size >= 2, `Expected boss_wolf to rotate moves, saw: ${[...patternsSeen].join(', ')}`);
+  });
+}
+
+// --- 5. quests_drops.js headless test ---
+if (!fs.existsSync(path.join(JS_DIR, 'quests_drops.js'))) {
+  console.log('  ⚠ Skipping quests_drops.js test (file not present yet)');
+} else {
+  const { sandbox: qdBox } = makeSandbox();
+  loadScripts(qdBox, ['constants.js', 'realms.js', 'equipment.js', 'quests_drops.js']);
+  const QD = qdBox.XiuxianGame;
+
+  test('quests_drops quest progression, loot magnet/pickup, equipment score & hasBetterEquipment', () => {
+    const mortalMap = {
+      id: 'mortal_valley',
+      npc: { x: 580, y: 470, name: '引路老道' },
+      spiritSpring: { x: 925, y: 375 },
+      portal: { x: 1620, y: 260 },
+      bossSpawn: { x: 1810, y: 870 },
+      voidStele: null,
+    };
+    const sectMap = {
+      id: 'qingyun_sect',
+      npc: { x: 560, y: 385, name: '青云掌门长老' },
+      spiritSpring: { x: 650, y: 815 },
+      portal: { x: 120, y: 920 },
+      bossSpawn: { x: 1660, y: 540 },
+      voidStele: { x: 1020, y: 170 },
+    };
+    const collected = [];
+    const eng = {
+      mapId: 'mortal_valley',
+      map: mortalMap,
+      player: { x: 690, y: 530, realmIndex: 0, subLevel: 1, xp: 0, hp: 160, maxHp: 160, mp: 80, maxMp: 80, spiritStones: 0 },
+      progress: { talkedElder: false, talkedSectMaster: false, defeatedBosses: [], ascendedPhase1: false },
+      inventory: { herbs: {}, materials: {}, pills: {} },
+      equipment: { owned: ['robe_mortal', 'wpn_wood'], equipped: { robe: 'robe_mortal', weapon: 'wpn_wood', relic: null } },
+      lootDrops: [],
+      audio: { play: () => {} },
+      _collectLoot: (d) => collected.push(d),
+    };
+
+    // 1. Mortal talk to elder
+    const q1 = QD.getCurrentQuest(eng);
+    assert.ok(q1 && q1.targetPos, 'Quest 1 should have targetPos');
+    assert.equal(q1.targetPos.x, mortalMap.npc.x);
+    assert.equal(q1.targetPos.y, mortalMap.npc.y);
+
+    // 2. Qi 5 unlock shield
+    eng.progress.talkedElder = true;
+    eng.player.realmIndex = 1;
+    eng.player.subLevel = 3;
+    const q2 = QD.getCurrentQuest(eng);
+    assert.ok(/5|五|护盾|Q/.test(`${q2.id} ${q2.title} ${q2.detail} ${q2.progressText}`), `Expected Qi 5 quest, got ${q2.title}`);
+
+    // 3. Foundation portal to Qingyun Sect
+    eng.player.realmIndex = 2;
+    eng.player.subLevel = 1;
+    eng.mapId = 'mortal_valley';
+    eng.map = mortalMap;
+    const q3 = QD.getCurrentQuest(eng);
+    assert.ok(q3.targetPos, 'Foundation portal quest should have targetPos');
+    assert.equal(q3.targetPos.x, mortalMap.portal.x);
+    assert.equal(q3.targetPos.y, mortalMap.portal.y);
+
+    // 4. Gold Core void stele
+    eng.player.realmIndex = 3;
+    eng.player.subLevel = 3;
+    eng.mapId = 'qingyun_sect';
+    eng.map = sectMap;
+    eng.progress.talkedSectMaster = true;
+    eng.progress.defeatedBosses = ['boss_wolf', 'boss_ghost'];
+    const q4 = QD.getCurrentQuest(eng);
+    assert.ok(q4.targetPos, 'Gold Core void stele quest should have targetPos');
+    assert.equal(q4.targetPos.x, sectMap.voidStele.x);
+    assert.equal(q4.targetPos.y, sectMap.voidStele.y);
+
+    // Loot drop magnet pull & pickup callback
+    QD.spawnLootDrop(eng, eng.player.x + 80, eng.player.y, {
+      kind: 'stones',
+      id: 'stones',
+      count: 25,
+      tier: '凡',
+      label: '灵石×25',
+    });
+    assert.equal(eng.lootDrops.length, 1);
+    const startDropDist = Math.hypot(eng.lootDrops[0].x - eng.player.x, eng.lootDrops[0].y - eng.player.y);
+    let pulledCloser = false;
+    for (let i = 0; i < 60 && eng.lootDrops.length > 0; i++) {
+      QD.updateLootDrops(0.05, eng);
+      if (eng.lootDrops.length > 0) {
+        const d = Math.hypot(eng.lootDrops[0].x - eng.player.x, eng.lootDrops[0].y - eng.player.y);
+        if (d < startDropDist - 5) pulledCloser = true;
+      }
+    }
+    assert.equal(pulledCloser || collected.length === 1, true, 'Loot drop should magnet-pull toward player');
+    assert.equal(collected.length, 1, 'Loot drop should fire _collectLoot callback on pickup');
+    assert.equal(eng.lootDrops.length, 0, 'Picked-up loot drop should be removed');
+
+    // Equipment score & hasBetterEquipment
+    const sWood = QD.getEquipmentScore(QD.EQUIPMENT_ITEMS.wpn_wood);
+    const sFrost = QD.getEquipmentScore(QD.EQUIPMENT_ITEMS.wpn_frost);
+    const sLotus = QD.getEquipmentScore(QD.EQUIPMENT_ITEMS.wpn_lotus_twin);
+    assert.ok(sFrost > sWood && sLotus > sFrost, 'Weapon scores should ascend with tier');
+    const b0 = QD.computeEquipmentBonuses(eng.equipment.equipped);
+    assert.equal(QD.hasBetterEquipment(eng.equipment, b0), false, 'Starter-only gear has no upgrades');
+    QD.grantEquipment(eng.equipment, eng.player, 'relic_gourd');
+    assert.equal(QD.hasBetterEquipment(eng.equipment, b0), true, 'Owned relic with empty relic slot should flag upgrade');
+    QD.equipItem(eng.equipment, 'relic_gourd');
+    const b1 = QD.computeEquipmentBonuses(eng.equipment.equipped);
+    assert.equal(QD.hasBetterEquipment(eng.equipment, b1), false, 'No upgrade once relic is equipped');
+    QD.grantEquipment(eng.equipment, eng.player, 'wpn_frost');
+    assert.equal(QD.hasBetterEquipment(eng.equipment, b1), true, 'Better weapon in inventory should flag upgrade');
+    QD.equipItem(eng.equipment, 'wpn_frost');
+    const b2 = QD.computeEquipmentBonuses(eng.equipment.equipped);
+    assert.equal(QD.hasBetterEquipment(eng.equipment, b2), false, 'No upgrade once better weapon is equipped');
+  });
+}
+
+// --- 6. Asset completeness (88 .webp, 0 .png) & 2x hero resolution ---
+test('Asset completeness (88 .webp, 0 .png) and 2x hero frame resolution (>=280px)', () => {
+  const dirEntries = fs.readdirSync(ASSETS_DIR);
+  const pngFiles = dirEntries.filter((f) => f.toLowerCase().endsWith('.png'));
+  const webpFiles = dirEntries.filter((f) => f.toLowerCase().endsWith('.webp'));
+  assert.equal(pngFiles.length, 0, `Expected 0 .png files in assets/, found: ${pngFiles.slice(0, 10).join(', ')}`);
+  assert.equal(webpFiles.length, 88, `Expected 88 .webp files in assets/, found ${webpFiles.length}`);
+
   const required = [
-    'map_mortal_valley.png', 'map_qingyun_sect.png',
-    'npc_elder.png', 'npc_sect_master.png',
-    'prop_locust.png', 'prop_village_gate.png', 'prop_bamboo_tall.png', 'prop_lantern_rock.png',
-    'prop_sect_gate.png', 'prop_cliff_pine.png', 'prop_furnace.png', 'prop_void_stele.png',
-    'wpn_iron.png', 'wpn_frost.png', 'wpn_thunder.png', 'wpn_lotus_twin.png',
-    'relic_gourd.png', 'relic_bagua.png', 'relic_thunder_bell.png', 'relic_lotus_wheel.png',
-    'vfx_lightning_purple.png', 'vfx_lightning_cyan.png', 'vfx_shield_dome.png', 'vfx_ascend_pillar.png',
-    'vfx_aura_cyan.png', 'vfx_aura_gold.png', 'vfx_portal_rune.png', 'vfx_herb_glow.png',
-    'vfx_slash_cyan.png', 'vfx_slash_gold.png', 'vfx_qi_wave.png', 'vfx_lotus_array.png',
-    'vfx_spirit_sword.png', 'vfx_impact_flare.png', 'vfx_boss_crater.png',
+    'map_mortal_valley.webp', 'map_qingyun_sect.webp',
+    'npc_elder.webp', 'npc_sect_master.webp',
+    'prop_locust.webp', 'prop_village_gate.webp', 'prop_bamboo_tall.webp', 'prop_lantern_rock.webp',
+    'prop_sect_gate.webp', 'prop_cliff_pine.webp', 'prop_furnace.webp', 'prop_void_stele.webp',
+    'wpn_iron.webp', 'wpn_frost.webp', 'wpn_thunder.webp', 'wpn_lotus_twin.webp',
+    'relic_gourd.webp', 'relic_bagua.webp', 'relic_thunder_bell.webp', 'relic_lotus_wheel.webp',
+    'vfx_lightning_purple.webp', 'vfx_lightning_cyan.webp', 'vfx_shield_dome.webp', 'vfx_ascend_pillar.webp',
+    'vfx_aura_cyan.webp', 'vfx_aura_gold.webp', 'vfx_portal_rune.webp', 'vfx_herb_glow.webp',
+    'vfx_slash_cyan.webp', 'vfx_slash_gold.webp', 'vfx_qi_wave.webp', 'vfx_lotus_array.webp',
+    'vfx_spirit_sword.webp', 'vfx_impact_flare.webp', 'vfx_boss_crater.webp',
   ];
   for (let t = 0; t < 4; t++) {
     for (const f of ['idle_se', 'idle_ne', 'run_0', 'run_1', 'slash_0', 'slash_1']) {
-      const name = `hero_t${t}_${f}.png`;
+      const name = `hero_t${t}_${f}.webp`;
       required.push(name);
-      const sz = readPngSize(path.join(ASSETS_DIR, name));
+      const sz = readWebpSize(path.join(ASSETS_DIR, name));
       assert.ok(sz.h >= 280, `Hero sprite ${name} height ${sz.h} < 280`);
     }
   }
   for (const m of ['boar', 'fox', 'snake', 'golem', 'crow', 'rogue', 'demon']) {
-    for (const f of ['idle', 'walk_0', 'walk_1']) required.push(`enemy_${m}_${f}.png`);
+    for (const f of ['idle', 'walk_0', 'walk_1']) required.push(`enemy_${m}_${f}.webp`);
   }
   for (const b of ['wolf', 'ghost']) {
-    for (const f of ['idle', 'walk_0', 'walk_1', 'slam']) required.push(`boss_${b}_${f}.png`);
+    for (const f of ['idle', 'walk_0', 'walk_1', 'slam']) required.push(`boss_${b}_${f}.webp`);
   }
+  assert.equal(required.length, 88, 'Required asset manifest should total 88');
   for (const f of required) {
     assert.ok(fs.existsSync(path.join(ASSETS_DIR, f)), `Missing asset: ${f}`);
-    readPngSize(path.join(ASSETS_DIR, f));
+    readWebpSize(path.join(ASSETS_DIR, f));
   }
-  const m1 = readPngSize(path.join(ASSETS_DIR, 'map_mortal_valley.png'));
-  const m2 = readPngSize(path.join(ASSETS_DIR, 'map_qingyun_sect.png'));
+  const m1 = readWebpSize(path.join(ASSETS_DIR, 'map_mortal_valley.webp'));
+  const m2 = readWebpSize(path.join(ASSETS_DIR, 'map_qingyun_sect.webp'));
   assert.deepEqual(m1, { w: 2048, h: 1152 });
   assert.deepEqual(m2, { w: 2048, h: 1152 });
 });

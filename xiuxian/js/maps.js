@@ -55,8 +55,8 @@
       },
       campfire: { x: 1555, y: 905, r: 46, heatPoint: { x: 1555, y: 895 } },
       safeTribulationCenter: { x: 1470, y: 740 },
-      bossSpawn: { type: 'boss_wolf', x: 1760, y: 860 },
-      bossStelePos: { x: 1760, y: 860, r: 78 },
+      bossSpawn: { type: 'boss_wolf', x: 1810, y: 870, dangerLabel: '妖王领地 · 建议炼气六层+' },
+      bossStelePos: { x: 1810, y: 870, r: 78 },
       voidStele: null,
       obstaclesPolys: [
         // Top-left village cottages & trees
@@ -98,17 +98,17 @@
         { id: 'mv_herb_4', herbType: 'spirit_grass', x: 1560, y: 460, xp: 25 },
       ],
       enemySpawns: [
-        { id: 'mv_boar_1', type: 'boar', x: 1320, y: 850 },
-        { id: 'mv_boar_2', type: 'boar', x: 1740, y: 670 },
-        { id: 'mv_fox_1', type: 'fox', x: 1460, y: 580 },
-        { id: 'mv_fox_2', type: 'fox', x: 1680, y: 420 },
-        { id: 'mv_snake_1', type: 'snake', x: 1420, y: 970 },
+        { id: 'mv_boar_1', type: 'boar', x: 1275, y: 785 },
+        { id: 'mv_fox_1', type: 'fox', x: 1430, y: 645 },
+        { id: 'mv_boar_2', type: 'boar', x: 1645, y: 645 },
+        { id: 'mv_fox_2', type: 'fox', x: 1710, y: 455 },
+        { id: 'mv_snake_1', type: 'snake', x: 1415, y: 980 },
       ],
       props: [
-        { key: 'prop_locust', x: 240, y: 570, drawH: 260, collR: 26, fadeBehind: true },
-        { key: 'prop_lantern_rock', x: 1240, y: 960, drawH: 135, collR: 20, fadeBehind: true },
-        { key: 'prop_bamboo_tall', x: 1890, y: 540, drawH: 250, collR: 22, fadeBehind: true },
-        { key: 'prop_bamboo_tall', x: 1920, y: 910, drawH: 240, collR: 22, fadeBehind: true },
+        { key: 'prop_locust', x: 240, y: 570, drawH: 260, collR: 26, shadowRx: 58, shadowRy: 22, fadeBehind: true },
+        { key: 'prop_lantern_rock', x: 1240, y: 960, drawH: 135, collR: 20, shadowRx: 36, shadowRy: 15, fadeBehind: true },
+        { key: 'prop_bamboo_tall', x: 1890, y: 540, drawH: 250, collR: 22, shadowRx: 42, shadowRy: 16, fadeBehind: true },
+        { key: 'prop_bamboo_tall', x: 1920, y: 910, drawH: 240, collR: 22, shadowRx: 40, shadowRy: 15, fadeBehind: true },
       ],
       ambientTint: 'petals',
     },
@@ -147,12 +147,20 @@
       bossStelePos: { x: 1520, y: 845, r: 80 },
       voidStele: { x: 1715, y: 435, r: 86, name: '破碎虚空碑' },
       obstaclesPolys: [
-        // Main sect temple roof & left wall
-        [[0, 0], [740, 0], [740, 200], [560, 270], [280, 390], [0, 370]],
-        // Upper sky / cliff abyss behind void stele
-        [[920, 0], [2048, 0], [2048, 290], [1640, 290], [1340, 330], [1080, 300], [920, 170]],
-        // Lower-left cloud abyss
-        [[0, 520], [220, 560], [310, 680], [330, 880], [500, 1020], [820, 1050], [950, 1152], [0, 1152]],
+        // Main sect temple roof, left wall & back cliff behind temple
+        [[0, 0], [920, 0], [920, 185], [745, 195], [565, 265], [285, 385], [0, 370]],
+        // Upper sky / cliff abyss behind void stele & NE planter
+        [[920, 0], [2048, 0], [2048, 325], [1860, 345], [1645, 305], [1340, 340], [1100, 315], [920, 185]],
+        // Far-east cliff dropoff right of void stele platform
+        [[1935, 325], [2048, 325], [2048, 565], [1900, 565], [1935, 450]],
+        // Upper courtyard SW balustrade + lower-left cloud abyss wrapping west/south of jade terrace (south stairs x=590..720 clear)
+        [[0, 445], [110, 480], [395, 595], [480, 565], [568, 610], [568, 708], [478, 708], [405, 780], [405, 895], [495, 975], [645, 998], [765, 998], [840, 1085], [910, 1152], [0, 1152]],
+        // Upper courtyard balustrade between south stairs (x=590..720) and east stairs (x=840..980)
+        [[742, 612], [818, 574], [818, 636], [742, 676]],
+        // Jade terrace NE & E balustrade rail (keeps south stairs x=590..720 & SE stairs clear)
+        [[742, 690], [902, 765], [902, 892], [876, 892], [876, 780], [742, 712]],
+        // Eastern courtyard balustrade ledge (east of east stairs x=840..980)
+        [[1004, 518], [1132, 455], [1132, 395], [1075, 355], [1004, 410]],
       ],
       walkableOverrides: [],
       obstacleCircles: [
@@ -185,10 +193,9 @@
         { id: 'qy_rogue_1', type: 'rogue', x: 1340, y: 890 },
       ],
       props: [
-        { key: 'prop_sect_gate', x: 1100, y: 620, drawH: 250, collR: 0, fadeBehind: true },
-        { key: 'prop_cliff_pine', x: 240, y: 880, drawH: 245, collR: 28, fadeBehind: true },
-        { key: 'prop_cliff_pine', x: 1910, y: 700, drawH: 255, collR: 28, fadeBehind: true },
-        { key: 'prop_cliff_pine', x: 1190, y: 1080, drawH: 230, collR: 26, fadeBehind: true },
+        { key: 'prop_cliff_pine', x: 240, y: 880, drawH: 245, collR: 28, shadowRx: 60, shadowRy: 22, fadeBehind: true },
+        { key: 'prop_cliff_pine', x: 1910, y: 700, drawH: 255, collR: 28, shadowRx: 62, shadowRy: 23, fadeBehind: true },
+        { key: 'prop_cliff_pine', x: 1190, y: 1080, drawH: 230, collR: 26, shadowRx: 56, shadowRy: 20, fadeBehind: true },
       ],
       ambientTint: 'spiritDust',
     },

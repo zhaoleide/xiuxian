@@ -9,8 +9,16 @@
   let engine = null;
   let dialogLines = [];
   let dialogIdx = 0;
+  let currentDialogSpeaker = '';
   let activeDrawerTab = 'realms';
   let previewRaf = 0;
+  let titleUnlocked = false;
+  let badgeTimer = 0;
+
+  const PORTRAIT_CROPS = {
+    npc_elder: { cx: 0.55, sy: 0.0, sizeH: 0.34 },
+    npc_sect_master: { cx: 0.57, sy: 0.0, sizeH: 0.37 },
+  };
 
   function showToast(msg, color) {
     const area = $('toastArea');
@@ -25,6 +33,86 @@
       el.style.transition = 'opacity 0.3s';
       setTimeout(() => el.remove(), 320);
     }, 2600);
+  }
+
+  function syncDrawerBadge() {
+    const badge = $('drawerBadge');
+    if (!badge) return;
+    if (!engine || !engine.equipment || typeof XX.hasBetterEquipment !== 'function') {
+      badge.classList.add('hidden');
+      return;
+    }
+    const show = Boolean(XX.hasBetterEquipment(engine.equipment, engine.bonuses));
+    badge.classList.toggle('hidden', !show);
+  }
+
+  function unlockTitleActions() {
+    if (titleUnlocked) return;
+    titleUnlocked = true;
+    $('loadWrap').classList.add('hidden');
+    $('titleActions').classList.remove('hidden');
+    const hasSave = Boolean(root.localStorage && root.localStorage.getItem(XX.SAVE_KEY));
+    $('btnContinue').classList.toggle('hidden', !hasSave);
+  }
+
+  function resolveNpcSpriteKey(speaker) {
+    const text = String(speaker || '');
+    if (text.includes('掌门') || text.includes('青云')) return 'npc_sect_master';
+    if (engine && engine.map && engine.map.npc && engine.map.npc.name === text && engine.map.npc.spriteKey) {
+      return engine.map.npc.spriteKey;
+    }
+    return 'npc_elder';
+  }
+
+  function renderDialogPortrait(speaker) {
+    const canvas = $('dialogPortrait');
+    if (!canvas || !engine || !engine.art) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const bg = ctx.createRadialGradient(cw * 0.5, ch * 0.36, 6, cw * 0.5, ch * 0.5, cw * 0.72);
+    bg.addColorStop(0, '#2e3848');
+    bg.addColorStop(0.7, '#141a24');
+    bg.addColorStop(1, '#0b0e14');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    const spriteKey = resolveNpcSpriteKey(speaker);
+    const entry = typeof engine.art.get === 'function' ? engine.art.get(spriteKey) : null;
+    if (entry && entry.img && entry.w > 0 && entry.h > 0) {
+      const crop = PORTRAIT_CROPS[spriteKey] || { cx: 0.5, sy: 0.0, sizeH: 0.36 };
+      const size = Math.min(entry.w, entry.h, Math.max(1, entry.h * crop.sizeH));
+      const sx = Math.max(0, Math.min(entry.w - size, entry.w * crop.cx - size * 0.5));
+      const sy = Math.max(0, Math.min(entry.h - size, entry.h * crop.sy));
+      ctx.drawImage(entry.img, sx, sy, size, size, 0, 0, cw, ch);
+    } else {
+      ctx.fillStyle = '#ffe284';
+      ctx.font = 'bold 38px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(spriteKey === 'npc_sect_master' ? '宗' : '道', cw * 0.5, ch * 0.52);
+      if (typeof engine.art.ensureMapAssets === 'function' && engine.mapId) {
+        engine.art.ensureMapAssets(engine.mapId).then(() => {
+          if (engine && engine.state === STATES.DIALOG && currentDialogSpeaker === speaker) {
+            renderDialogPortrait(speaker);
+          }
+        });
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(255, 224, 146, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, cw - 2, ch - 2);
+  }
+
+  function advanceDialog() {
+    if (!engine || engine.state !== STATES.DIALOG) return;
+    dialogIdx += 1;
+    if (dialogIdx >= dialogLines.length) engine.setState(STATES.PLAYING);
+    else renderDialogLine();
   }
 
   function updateToolbarLabels() {
@@ -60,6 +148,7 @@
       cancelAnimationFrame(previewRaf);
       previewRaf = 0;
     }
+    syncDrawerBadge();
     updateToolbarLabels();
   }
 
@@ -168,19 +257,27 @@
       { key: 'weapon', label: '本命飞剑（独立悬剑 PNG + 挥砍/剑气色板）' },
       { key: 'relic', label: '护身法宝（独立悬浮法器 + WebGL2 自发光泛光）' },
     ];
+    const scoreFn = typeof XX.getEquipmentScore === 'function' ? XX.getEquipmentScore : null;
     const groupsHtml = slotDefs
       .map((sd) => {
         const items = XX.listEquipmentBySlot(sd.key);
+        const equippedId = eq.equipped[sd.key];
+        const equippedItem = equippedId && XX.EQUIPMENT_ITEMS ? XX.EQUIPMENT_ITEMS[equippedId] : null;
+        const equippedScore = equippedItem && scoreFn ? scoreFn(equippedItem) : 0;
         const listHtml = items
           .map((it) => {
             const owned = eq.owned.includes(it.id);
             const active = eq.equipped[sd.key] === it.id;
             const col = XX.TIER_COLORS[it.tier] || '#d5ccb8';
+            const isUpgrade = Boolean(owned && !active && scoreFn && scoreFn(it) > equippedScore);
             return `
               <div class="equip-item ${active ? 'active' : owned ? '' : 'unowned'}">
                 <div class="equip-item-row">
                   <strong style="color:${col};font-size:13px;">${it.name}</strong>
-                  <span class="badge" style="color:${col};">${it.tier}</span>
+                  <span style="display:inline-flex;align-items:center;gap:5px;">
+                    ${isUpgrade ? '<span class="upgrade-tag">▲ 可提升</span>' : ''}
+                    <span class="badge" style="color:${col};">${it.tier}</span>
+                  </span>
                 </div>
                 <div class="muted">${it.desc}</div>
                 <div class="equip-item-row" style="margin-top:4px;">
@@ -221,10 +318,10 @@
       </div>`;
 
     body.querySelectorAll('[data-equip]').forEach((btn) => {
-      btn.onclick = () => { engine.equipGear(btn.dataset.equip); renderDrawer(); };
+      btn.onclick = () => { engine.equipGear(btn.dataset.equip); syncDrawerBadge(); renderDrawer(); };
     });
     const unRelic = body.querySelector('[data-unequip-relic]');
-    if (unRelic) unRelic.onclick = () => { engine.unequipRelicSlot(); renderDrawer(); };
+    if (unRelic) unRelic.onclick = () => { engine.unequipRelicSlot(); syncDrawerBadge(); renderDrawer(); };
 
     const previewCanvas = $('equipPreviewCanvas');
     const tickPreview = () => {
@@ -236,11 +333,16 @@
     tickPreview();
   }
 
-  function screenToWorld(ev) {
+  function clientToScreen(ev) {
     const rect = $('stage').getBoundingClientRect();
-    const sx = ((ev.clientX - rect.left) / rect.width) * XX.CANVAS_W;
-    const sy = ((ev.clientY - rect.top) / rect.height) * XX.CANVAS_H;
-    return { x: sx + engine.camX, y: sy + engine.camY };
+    const sx = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * XX.CANVAS_W;
+    const sy = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * XX.CANVAS_H;
+    return { x: sx, y: sy };
+  }
+
+  function screenToWorld(ev) {
+    const s = clientToScreen(ev);
+    return { x: s.x + engine.camX, y: s.y + engine.camY, sx: s.x, sy: s.y };
   }
 
   function boot() {
@@ -250,10 +352,12 @@
       hudCanvas: $('hudCanvas'),
       onStateChange: syncOverlays,
       onDialog: (speaker, lines) => {
+        currentDialogSpeaker = speaker;
         $('dialogSpeaker').textContent = speaker;
         dialogLines = lines;
         dialogIdx = 0;
         renderDialogLine();
+        renderDialogPortrait(speaker);
       },
       onAscensionEnd: () => {
         const pr = engine.progress;
@@ -265,34 +369,45 @@
 
     root.__xiuxianEngine = engine;
 
-    engine.init((done, total) => {
+    const initResult = engine.init((done, total) => {
+      if (titleUnlocked) return;
       const pct = Math.round((done / Math.max(1, total)) * 100);
       $('loadBar').style.width = pct + '%';
       $('loadText').textContent = `正在加载灵境画卷 (${done}/${total})…`;
-      if (done >= total) {
-        $('loadWrap').classList.add('hidden');
-        $('titleActions').classList.remove('hidden');
-        const hasSave = Boolean(root.localStorage && root.localStorage.getItem(XX.SAVE_KEY));
-        $('btnContinue').classList.toggle('hidden', !hasSave);
+      if (done >= total || (engine.art && engine.art.coreReady)) {
+        unlockTitleActions();
+        syncDrawerBadge();
       }
     });
+    if (initResult && typeof initResult.then === 'function') {
+      initResult.then(() => {
+        unlockTitleActions();
+        syncDrawerBadge();
+      });
+    }
+
+    if (badgeTimer) clearInterval(badgeTimer);
+    badgeTimer = setInterval(syncDrawerBadge, 400);
 
     // Title actions
-    $('btnContinue').onclick = () => engine.startPlay();
-    $('btnStartNew').onclick = () => engine.newGame();
+    $('btnContinue').onclick = () => { engine.startPlay(); syncDrawerBadge(); };
+    $('btnStartNew').onclick = () => { engine.newGame(); syncDrawerBadge(); };
 
-    // Dialog
-    $('btnDialogNext').onclick = () => {
-      dialogIdx += 1;
-      if (dialogIdx >= dialogLines.length) engine.setState(STATES.PLAYING);
-      else renderDialogLine();
+    // Dialog (click button or anywhere on card)
+    $('btnDialogNext').onclick = (ev) => {
+      ev.stopPropagation();
+      advanceDialog();
     };
+    const dialogCard = document.querySelector('.dialog-card');
+    if (dialogCard) {
+      dialogCard.addEventListener('click', () => advanceDialog());
+    }
 
     // Pause & Ascension overlays
     $('btnResume').onclick = () => engine.setState(STATES.PLAYING);
     $('btnOpenDrawerFromPause').onclick = () => openDrawer('equip');
     $('btnAscendContinue').onclick = () => engine.setState(STATES.PLAYING);
-    $('btnAscendRestart').onclick = () => engine.newGame();
+    $('btnAscendRestart').onclick = () => { engine.newGame(); syncDrawerBadge(); };
 
     // Toolbar
     $('btnAudio').onclick = () => {
@@ -314,7 +429,7 @@
     $('btnPause').onclick = () => engine.togglePause();
 
     // Drawer tabs & close
-    $('btnCloseDrawer').onclick = () => engine.setState(STATES.PLAYING);
+    $('btnCloseDrawer').onclick = () => { engine.setState(STATES.PLAYING); syncDrawerBadge(); };
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.onclick = () => { activeDrawerTab = btn.dataset.tab; renderDrawer(); };
     });
@@ -344,21 +459,35 @@
         return;
       }
       engine.applySaveData(res.data);
+      syncDrawerBadge();
       $('saveFeedback').textContent = '存档导入成功！';
       showToast('存档已成功导入', '#7effea');
     };
     $('btnNewGame').onclick = () => {
       $('saveModal').classList.add('hidden');
       engine.newGame();
+      syncDrawerBadge();
     };
 
     // Canvas mouse input
     const stage = $('stage');
     stage.addEventListener('contextmenu', (ev) => ev.preventDefault());
     stage.addEventListener('mousemove', (ev) => {
-      const w = screenToWorld(ev);
-      engine.mouseWorldX = w.x;
-      engine.mouseWorldY = w.y;
+      const s = clientToScreen(ev);
+      engine.mouseScreenX = s.x;
+      engine.mouseScreenY = s.y;
+      engine.mouseWorldX = s.x + engine.camX;
+      engine.mouseWorldY = s.y + engine.camY;
+      const overHud =
+        !ev.target.closest('.overlay') &&
+        typeof engine.isPointOverHUD === 'function' &&
+        engine.isPointOverHUD(s.x, s.y);
+      stage.style.cursor = overHud ? 'pointer' : 'default';
+    });
+    stage.addEventListener('mouseleave', () => {
+      engine.mouseScreenX = -1;
+      engine.mouseScreenY = -1;
+      stage.style.cursor = 'default';
     });
     stage.addEventListener('mousedown', (ev) => {
       if (ev.target.closest('.overlay')) return;
@@ -394,7 +523,7 @@
         return;
       }
       if (engine.state === STATES.DIALOG && (ev.code === 'Space' || ev.code === 'Enter' || ev.code === 'KeyF')) {
-        $('btnDialogNext').click();
+        advanceDialog();
         return;
       }
       if (ev.code === 'KeyJ') engine.triggerAttack();

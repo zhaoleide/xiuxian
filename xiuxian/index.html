@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>凡尘问道 · 凡人逆天成神录</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='12' fill='%234b1617' stroke='%23e2bc68' stroke-width='4'/%3E%3Ctext x='32' y='44' font-size='36' font-weight='700' text-anchor='middle' fill='%23ffe8a3' font-family='serif'%3E%E4%BB%99%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -21,7 +22,7 @@
         <button id="btnTime" class="tb-btn" title="切换时辰">时辰：暮色华灯</button>
         <button id="btnGfx" class="tb-btn accent" title="画质特效切换（WebGL2 / 2D 兼容）">画质：高(WebGL2)</button>
         <button id="btnMeditate" class="tb-btn" title="在灵泉/玉台打坐吐纳 [E]">吐纳 [E]</button>
-        <button id="btnDrawer" class="tb-btn" title="境界图谱 / 炼丹 / 法宝装备 [C]">修真卷 [C]</button>
+        <button id="btnDrawer" class="tb-btn" title="境界图谱 / 炼丹 / 法宝装备 [C]">修真卷 [C]<span id="drawerBadge" class="notify-dot hidden"></span></button>
         <button id="btnSave" class="tb-btn" title="存档与导入导出">存读档</button>
         <button id="btnPause" class="tb-btn" title="暂停 [P / Esc]">暂停</button>
       </div>
@@ -53,8 +54,13 @@
         <!-- Dialog Overlay -->
         <div id="dialogOverlay" class="overlay hidden">
           <div class="dialog-card">
-            <h3 id="dialogSpeaker">引路老道</h3>
-            <p id="dialogText"></p>
+            <div class="dialog-row">
+              <canvas id="dialogPortrait" width="92" height="92" class="dialog-portrait"></canvas>
+              <div class="dialog-copy">
+                <h3 id="dialogSpeaker">引路老道</h3>
+                <p id="dialogText"></p>
+              </div>
+            </div>
             <button id="btnDialogNext" class="gold-btn">继续</button>
           </div>
         </div>
@@ -123,7 +129,7 @@
     </div>
   </div>
 
-  <!-- Exact 12 ordered scripts per DESIGN.md section 8.1 -->
+  <!-- Exact 14 ordered scripts -->
   <script defer src="js/constants.js"></script>
   <script defer src="js/realms.js"></script>
   <script defer src="js/equipment.js"></script>
@@ -134,6 +140,8 @@
   <script defer src="js/webgl2_post.js"></script>
   <script defer src="js/audio.js"></script>
   <script defer src="js/tribulation.js"></script>
+  <script defer src="js/combat_ai.js"></script>
+  <script defer src="js/quests_drops.js"></script>
   <script defer src="js/engine.js"></script>
   <script defer src="js/main.js"></script>
 </body>
