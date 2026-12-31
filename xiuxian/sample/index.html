@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>青衫剑影 · 2.5D 国风武侠 Demo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="cabinet">
+    <div class="screen-shell">
+      <div class="viewport" id="viewport">
+        <canvas id="gameCanvas" width="1280" height="720" aria-label="青衫剑影 2.5D 国风武侠游戏画布"></canvas>
+      </div>
+    </div>
+
+    <footer class="toolbar" aria-label="控制栏">
+      <div class="btn-group">
+        <button type="button" class="tool-btn" id="btnMute" title="静音切换 (M)" aria-pressed="false">
+          <span class="btn-icon" aria-hidden="true">♪</span>
+          <span class="btn-label">琴音: 开</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnTime" title="切换时辰光影">
+          <span class="btn-icon" aria-hidden="true">◐</span>
+          <span class="btn-label">时辰: 暮色华灯</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnPause" title="暂停/继续 (P / Esc)" aria-pressed="false">
+          <span class="btn-icon" aria-hidden="true">❚❚</span>
+          <span class="btn-label">暂停</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnRestart" title="重回江湖 (R)">
+          <span class="btn-icon" aria-hidden="true">↻</span>
+          <span class="btn-label">重开</span>
+        </button>
+      </div>
+      <div class="key-hints" aria-hidden="true">
+        <span><kbd>WASD</kbd>/点击 走位</span>
+        <span><kbd>J</kbd> 三连剑</span>
+        <span><kbd>K</kbd>/右键 剑气</span>
+        <span><kbd>L</kbd> 莲华剑阵</span>
+        <span><kbd>空格</kbd> 轻功</span>
+        <span><kbd>1</kbd><kbd>2</kbd> 丹药</span>
+        <span><kbd>F</kbd> 交谈</span>
+      </div>
+    </footer>
+  </main>
+
+  <script defer src="js/constants.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/art.js"></script>
+  <script defer src="js/map.js"></script>
+  <script defer src="js/lighting.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
