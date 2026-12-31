@@ -1820,7 +1820,7 @@
         });
       }
       if (this.lotus) {
-        lights.push({ x: this.lotus.x, y: this.lotus.y, r: 290, color: '#ffdd68', intensity: 0.85, core: false });
+        lights.push({ x: this.lotus.x, y: this.lotus.y, r: 240, color: '#ffdd68', intensity: 0.36, core: false });
       }
       return lights;
     }
@@ -2493,7 +2493,7 @@
         sctx.translate(sx, sy);
         sctx.scale(1, 0.56);
         sctx.rotate(lt.age * 1.4);
-        sctx.globalAlpha = fade * 0.9;
+        sctx.globalAlpha = fade * 0.68;
         sctx.drawImage(arr.img, -sz * 0.5, -sz * 0.5, sz, sz);
         sctx.restore();
 
@@ -2501,7 +2501,7 @@
         ectx.translate(sx, sy);
         ectx.scale(1, 0.56);
         ectx.rotate(-lt.age * 1.8);
-        ectx.globalAlpha = fade * 0.68;
+        ectx.globalAlpha = fade * 0.44;
         ectx.drawImage(arr.img, -sz * 0.46, -sz * 0.46, sz * 0.92, sz * 0.92);
         ectx.restore();
       }
@@ -2516,7 +2516,7 @@
 
       for (let i = 0; i < lt.swords.length; i++) {
         const s = lt.swords[i];
-        this._drawTaperedRibbon(ectx, s.trail, camX, camY, 7, '#f5b832', '#eaffff', 0.72 * fade);
+        this._drawTaperedRibbon(ectx, s.trail, camX, camY, 7, '#f5b832', '#eaffff', 0.65 * fade);
         const sx = s.x - camX;
         const sy = s.y - camY;
         if (sw) {
@@ -2524,7 +2524,7 @@
             ctx.save();
             ctx.translate(sx, sy);
             ctx.rotate(s.ang + Math.PI * 0.5);
-            ctx.globalAlpha = fade * (idx === 0 ? 0.95 : 0.75);
+            ctx.globalAlpha = fade * (idx === 0 ? 0.95 : 0.56);
             ctx.drawImage(sw.img, -16, -42, 32, 84);
             ctx.restore();
           });
@@ -2532,12 +2532,12 @@
         // Phase 2 sky-piercing sword-light beams!
         if (lt.age >= 0.45 && lt.age < 1.55 && i % 2 === Math.floor(lt.age * 4) % 2) {
           ectx.save();
-          const g = ectx.createLinearGradient(sx, sy - 260, sx, sy + 20);
+          const g = ectx.createLinearGradient(sx, sy - 250, sx, sy + 20);
           g.addColorStop(0, 'rgba(255, 224, 120, 0)');
-          g.addColorStop(0.5, 'rgba(255, 228, 128, 0.52)');
-          g.addColorStop(1, 'rgba(130, 255, 240, 0.1)');
+          g.addColorStop(0.55, 'rgba(255, 218, 108, 0.34)');
+          g.addColorStop(1, 'rgba(130, 255, 240, 0.08)');
           ectx.fillStyle = g;
-          ectx.fillRect(sx - 6, sy - 260, 12, 280);
+          ectx.fillRect(sx - 5, sy - 250, 10, 270);
           ectx.restore();
         }
       }
@@ -2893,10 +2893,20 @@
       ctx.restore();
 
       ctx.save();
-      ctx.font = '11px "Microsoft YaHei", sans-serif';
+      const label = `${this.map.name.split(' · ')[0]} · ${this.gfxMode === 'webgl2' ? 'WebGL2' : '2D'} · ${this.fps}fps`;
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      const lw = ctx.measureText(label).width + 16;
+      const lx = cx - lw * 0.5;
+      const ly = cy + r + 7;
+      roundRectPath(ctx, lx, ly, lw, 19, 9);
+      ctx.fillStyle = 'rgba(11, 13, 20, 0.84)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(202, 170, 102, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
       ctx.fillStyle = this.gfxMode === 'webgl2' ? '#7effea' : '#ffd280';
       ctx.textAlign = 'center';
-      ctx.fillText(`${this.map.name.split(' · ')[0]} · ${this.gfxMode === 'webgl2' ? 'WebGL2' : '2D'} · ${this.fps}fps`, cx, cy + r + 18);
+      ctx.fillText(label, cx, ly + 13);
       ctx.restore();
     }
 
