@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>凡尘问道 · 凡人逆天成神录</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="cabinet">
+    <header class="toolbar">
+      <div class="brand">
+        <span class="seal">仙</span>
+        <div>
+          <h1>凡尘问道</h1>
+          <small>凡人逆天成神录 · Phase 1</small>
+        </div>
+      </div>
+      <div class="tools">
+        <button id="btnAudio" class="tb-btn" title="静音切换 [M]">音律：开</button>
+        <button id="btnTime" class="tb-btn" title="切换时辰">时辰：暮色华灯</button>
+        <button id="btnGfx" class="tb-btn accent" title="画质特效切换（WebGL2 / 2D 兼容）">画质：高(WebGL2)</button>
+        <button id="btnMeditate" class="tb-btn" title="在灵泉/玉台打坐吐纳 [E]">吐纳 [E]</button>
+        <button id="btnDrawer" class="tb-btn" title="境界图谱 / 炼丹 / 法宝装备 [C]">修真卷 [C]</button>
+        <button id="btnSave" class="tb-btn" title="存档与导入导出">存读档</button>
+        <button id="btnPause" class="tb-btn" title="暂停 [P / Esc]">暂停</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <div class="stage" id="stage">
+        <canvas id="glCanvas" width="1280" height="720"></canvas>
+        <canvas id="sceneCanvas" width="1280" height="720"></canvas>
+        <canvas id="hudCanvas" width="1280" height="720"></canvas>
+
+        <!-- Title Overlay -->
+        <div id="titleOverlay" class="overlay title-overlay">
+          <div class="title-card">
+            <div class="title-crest">凡尘问道</div>
+            <p class="title-sub">凡人逆天成神录 · 2.5D 即时动作修仙 RPG</p>
+            <div class="load-bar-wrap" id="loadWrap">
+              <div class="load-bar" id="loadBar"></div>
+              <span id="loadText">正在凝聚天地灵气…</span>
+            </div>
+            <div class="title-actions hidden" id="titleActions">
+              <button id="btnContinue" class="gold-btn hidden">再续前缘</button>
+              <button id="btnStartNew" class="jade-btn">踏入凡尘</button>
+            </div>
+            <div class="title-hint">WASD / 点击移动 · J 挥斩 · K 剑气 · Q 护盾 · L 万剑阵 · Space 御风 · E 打坐 · F 交互 · T 引劫 · C 修真卷</div>
+          </div>
+        </div>
+
+        <!-- Dialog Overlay -->
+        <div id="dialogOverlay" class="overlay hidden">
+          <div class="dialog-card">
+            <h3 id="dialogSpeaker">引路老道</h3>
+            <p id="dialogText"></p>
+            <button id="btnDialogNext" class="gold-btn">继续</button>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div id="pauseOverlay" class="overlay hidden">
+          <div class="modal-card">
+            <h2>云游暂歇</h2>
+            <p class="muted">当前进度已暂停，可随时继续或打开修真卷调整装备。</p>
+            <div class="btn-row">
+              <button id="btnResume" class="jade-btn">继续游历</button>
+              <button id="btnOpenDrawerFromPause" class="tb-btn">修真卷 [C]</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ascension End Overlay -->
+        <div id="ascendOverlay" class="overlay hidden">
+          <div class="modal-card ascend-card">
+            <div class="title-crest small">破碎虚空 · 窥见灵界</div>
+            <p id="ascendStats" class="muted"></p>
+            <p class="desc-line">Phase 1「凡人 → 炼气 → 筑基 → 金丹」终章已圆满达成！元婴至神界主宰将在后续篇章开启。</p>
+            <div class="btn-row">
+              <button id="btnAscendContinue" class="gold-btn">继续游历（保留存档）</button>
+              <button id="btnAscendRestart" class="tb-btn">重修一世</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toast container -->
+        <div id="toastArea" class="toast-area"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- C Drawer: Realms / Alchemy / Equipment -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden">
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="realms">境界图谱</button>
+          <button class="tab-btn" data-tab="alchemy">丹房炼丹</button>
+          <button class="tab-btn" data-tab="equip">法宝装备</button>
+        </div>
+        <button id="btnCloseDrawer" class="tb-btn">关闭 [C / Esc]</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </div>
+  </div>
+
+  <!-- Save / Export / Import Modal -->
+  <div id="saveModal" class="drawer-backdrop hidden">
+    <div class="modal-card save-card">
+      <div class="drawer-head">
+        <h2>存档管理</h2>
+        <button id="btnCloseSave" class="tb-btn">关闭</button>
+      </div>
+      <div class="btn-row">
+        <button id="btnDoSave" class="jade-btn">立即保存</button>
+        <button id="btnExportSave" class="tb-btn">导出 JSON</button>
+        <button id="btnImportSave" class="tb-btn">导入 JSON</button>
+        <button id="btnNewGame" class="danger-btn">重新开始</button>
+      </div>
+      <textarea id="saveJsonArea" placeholder="在此粘贴存档 JSON 或点击「导出 JSON」查看当前存档…"></textarea>
+      <div id="saveFeedback" class="muted"></div>
+    </div>
+  </div>
+
+  <!-- Exact 12 ordered scripts per DESIGN.md section 8.1 -->
+  <script defer src="js/constants.js"></script>
+  <script defer src="js/realms.js"></script>
+  <script defer src="js/equipment.js"></script>
+  <script defer src="js/save.js"></script>
+  <script defer src="js/maps.js"></script>
+  <script defer src="js/art.js"></script>
+  <script defer src="js/lighting.js"></script>
+  <script defer src="js/webgl2_post.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/tribulation.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
