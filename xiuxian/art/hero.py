@@ -94,7 +94,7 @@ def loft(bone, color, rings, cap=True, smooth=True):
         slots.append((mat,smooth))
     for row in range(len(rings)-1):
         i = start+n*row
-        for a in range(n):
+        for a in range(n if cap else n-1):
             j, h = i+a, i+(a+1)%n
             face([j,h,h+n,j+n], color(a,row) if callable(color) else color)
     if cap:
