@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {creatureKinds,creatureShape} from '../art/creatures.mjs'
 import {poses,poseAt} from '../poses.mjs'
 
-test('三十八个新敌人模型能行走和攻击，身体包围盒有效',()=>{
+test('三十八个新敌人模型能行走和攻击，关节变换有效',()=>{
   assert.equal(new Set(creatureKinds).size,38)
   for(const kind of creatureKinds){
     const shape=creatureShape(kind)
@@ -47,4 +47,22 @@ test('公共动作、出生地与其他地区分开加载，切图后释放旧�
   await images.ensure('xue')
   assert.equal(seen.length,before+8)
   assert.ok(images.get('ape')&&!images.get('wolf')&&images.get('hero-Run'))
+})
+
+test('区域切换中四十种战斗单位与可加载的美术表顺序一致',async()=>{
+  const {bestiary}=await import('../bestiary.mjs')
+  const {localKinds}=await import('../fauna.mjs')
+  const {loadCharacters}=await import('../actors.mjs')
+  const loaded=await loadCharacters(()=>{},'he',async file=>file)
+  for(const region of ['he','sha','ze','xue','hai','he']){
+    await loaded.ensure(region)
+    const list=bestiary.filter(e=>e.region===region).map(e=>e.kind)
+    assert.deepEqual(localKinds(region),list)
+    for(const kind of list){
+      assert.equal(loaded.get(kind),'assets/'+kind+'.webp')
+      const load=poseAt({kind,action:'Windup',actionEnd:2},1)
+      const strike=poseAt({kind,action:'Pounce',actionEnd:2},1.25)
+      assert.notEqual(load.row,strike.row,kind)
+    }
+  }
 })
