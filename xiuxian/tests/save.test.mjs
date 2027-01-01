@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {collect, settle} from '../src/gear.mjs'
 import {save, load} from '../src/save.mjs'
 
-const key='tingleidu.v1'
+const key='tingleidu.v2'
 class Storage {
   data=new Map()
   blocked=false

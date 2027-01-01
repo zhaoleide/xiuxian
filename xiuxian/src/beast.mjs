@@ -33,11 +33,11 @@ function cluster(parent,x,y,z,build,material=fur){
   return mesh
 }
 
-export function createBeast(boss=false){
+export function createBeast(boss=false,elite=false){
   const body=new T.Group()
-  body.scale.setScalar(boss?1.77:1)
-  const ink=0x11141f, coat=boss?0x254253:0x263041, guard=boss?0x447483:0x505c70
-  const silver=boss?0xb3cde0:0x8993a2, bone=0xffefc7, bronze=0xd69746
+  body.scale.setScalar(boss?1.77:elite?1.12:1)
+  const ink=0x11141f, coat=boss?0x254253:elite?0x552b2a:0x263041, guard=boss?0x447483:elite?0xbc5827:0x505c70
+  const silver=boss?0xb3cde0:elite?0xffcd85:0x8993a2, bone=0xffefc7, bronze=0xd69746
   const sides=[-1,1]
   const torso=cluster(body,0,.87,0,(mass,taper)=>{
     mass(coat,0,0,0,.266,.29,.8)
@@ -111,12 +111,12 @@ export function createBeast(boss=false){
     const upper=cluster(body,s*.198,.86,f*.443,(mass,taper)=>{
       mass(coat,0,-.082,0,.144,.264,.18)
       taper(guard,[0,-.12,0],[0,-.448,0],.124,.073)
-      if(boss)mass(bronze,0,-.309,0,.103,.033,.103)
+      if(boss||elite)mass(bronze,0,-.309,0,.103,.033,.103)
     })
     const lower=cluster(upper,0,-.435,0,(mass,taper)=>{
       mass(guard,0,0,0,.085,.11,.09)
       taper(coat,[0,0,0],[0,-.43,0],.078,.053)
-      if(boss)mass(bronze,0,-.31,0,.077,.044,.079)
+      if(boss||elite)mass(bronze,0,-.31,0,.077,.044,.079)
     })
     const paw=cluster(lower,0,-.435,0,(mass,taper)=>{
       mass(ink,0,.019,.028,.091,.084,.132)

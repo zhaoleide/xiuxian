@@ -1,4 +1,4 @@
-import {angle,clear,distance,point,W} from './nav.mjs'
+import {angle,clear,distance,move,point,W} from './nav.mjs'
 import {maps} from './terrain.mjs'
 import {hurtHero} from './combat.mjs'
 
@@ -39,14 +39,22 @@ function advanceWaves(w,b,dt,out){
 export function stepBoss(w,dt){
   const b=w.enemies.find(e=>e.kind==='boss'),h=w.hero,out=[]
   if(!b||b.hp<=0||h.hp<=0)return out
+  const arena=w.zone==='arena'
+  const phase=arena?1+Number(w.trial.floor>=6)+Number(w.trial.floor>=12):w.round
   const emit=kind=>out.push({kind,source:b,target:b,amount:0,position:b.pos.slice()})
   const start=action=>{b.action=action;b.animMs=0}
+  function aimCharge(){
+    b.dir=angle(b.pos,h.pos)
+    b.remaining=distance(b.pos,h.pos)+1.8
+    start('Windup')
+    emit('windup')
+  }
   w.waves??=[]
   advanceWaves(w,b,dt,out)
   if(h.hp<=0)return out
   if(!b.enraged&&b.hp<=b.maxHp/2){
     b.enraged=true
-    if(!w.handlerDead){
+    if(!arena&&!w.handlerDead){
       summon(w,b)
       emit('summon')
     }
@@ -54,12 +62,10 @@ export function stepBoss(w,dt){
   const prev=b.animMs||0
   b.animMs=prev+dt
   if(!b.action){
-    const d=distance(b.pos,h.pos)
-    if(d<=10){
+    if(distance(b.pos,h.pos)<=10)aimCharge()
+    else if(arena){
       b.dir=angle(b.pos,h.pos)
-      b.remaining=d+1.8
-      start('Windup')
-      emit('windup')
+      move(b,b.dir,3.8*dt/1000,w.mesh)
     }
   }else if(b.action==='Windup'&&b.animMs>=1050){
     start('Charge')
@@ -69,7 +75,7 @@ export function stepBoss(w,dt){
     const step=Math.min(b.remaining,14*dt/1000)
     const next=w.mesh.at(b.pos[0]+step*Math.sin(b.dir),b.pos[2]+step*Math.cos(b.dir))
     // Keep the charge straight. The normal movement helper slides along walls.
-    if(pillars.some(p=>distance(next,p.pos)<p.r+.55&&distance(next,p.pos)<distance(b.pos,p.pos))){
+    if(!arena&&pillars.some(p=>distance(next,p.pos)<p.r+.55&&distance(next,p.pos)<distance(b.pos,p.pos))){
       start('Stunned')
       emit('stun')
     }else if(!clear(b.pos,next,w.mesh)){
@@ -85,17 +91,24 @@ export function stepBoss(w,dt){
     }
   }else if(b.action==='Stunned'||b.action==='Recover'){
     if(b.animMs>=(b.action==='Stunned'?2000:1250)){
+      if(b.action==='Recover'&&b.enraged&&phase>=2&&!b.followup&&distance(b.pos,h.pos)<=10){
+        b.followup=true
+        aimCharge()
+        return out
+      }
+      b.followup=false
       start(b.enraged?'Roar':null)
       if(b.enraged)emit('roar')
     }
   }else if(b.action==='Roar'){
-    for(const t of [700,2200]){
+    const pulses=phase>=3?[700,2200,3700]:[700,2200]
+    for(const t of pulses){
       if(b.animMs>=t&&prev<t){
         w.waves.push({pos:b.pos.slice(),radius:0,connected:false})
         emit('wave')
       }
     }
-    if(b.animMs>=2650)start(null)
+    if(b.animMs>=pulses.at(-1)+450)start(null)
   }
   return out
 }

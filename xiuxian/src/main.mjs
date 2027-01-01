@@ -11,7 +11,11 @@ import {overlay} from './effects.mjs'
 import {sound,unlock,toggleMute} from './audio.mjs'
 import {bag,engaged} from './bag.mjs'
 import {stepBoss} from './boss.mjs'
-import {collect,settle,equip,restart} from './gear.mjs'
+import {records} from './records.mjs'
+import {canMeditate,meditation} from './meditation.mjs'
+import {initiate,ascend,refresh,earn,realm,arts,nextRealm} from './growth.mjs'
+import {challenge,begin,advanceTrial,signs,reward,finalFloor} from './trial.mjs'
+import {collect,settle,equip,restart,rollDrop,swordName} from './gear.mjs'
 import {progress} from './chapter.mjs'
 import {recall,stepMarks} from './marks.mjs'
 
@@ -20,7 +24,7 @@ const params=new URLSearchParams(location.search)
 const test=params.has('test')
 const manual=test&&params.has('manual')
 const hero={id:'hero',kind:'hero',hp:100,maxHp:100,dir:2.5,pos:[0,0,0]}
-const w={hero,enemies:[],npcs:[],places:[],timeMs:0,paused:false,path:[],fx:[],
+const w={hero,cultivation:initiate(),trial:null,enemies:[],npcs:[],places:[],timeMs:0,paused:false,path:[],fx:[],
   potions:2,round:1,handlerDead:false,cleared:false,checkpoint:'village',
   chapter:{accepted:false,rescued:false,qi:false,wind:false,thunder:false,returned:false},
   inventory:[],pendingSword:null,equipment:{tassel:null,sword:null},defeated:[],
@@ -46,10 +50,11 @@ async function enter(zone,at=maps[zone][1]){
   await view.load(zone)
   w.zone=zone;w.mesh=terrain(zone);w.path=[];w.fx=[];w.click=null
   w.marks=[];w.waves=[];w.training=false;w.echoReady=false
-  w.recallCd=0;w.practice=false
-  Object.assign(hero,{pos:position(zone,at??maps[zone][1]),moving:false,action:null,hitStop:0,dodgeCd:0})
+  w.recallCd=0;w.qiCd=0;w.practice=false;w.trial=null
+  Object.assign(hero,{pos:position(zone,at??maps[zone][1]),moving:false,action:null,hitStop:0,dodgeCd:0,qiBuffer:null,comboMs:0,riposteMs:0,flashMs:0})
   hero.prev=hero.pos
   populate(w)
+  if(zone==='arena')begin(w)
   if(travelling&&(zone==='village'||zone==='forge')){
     w.checkpoint=zone
     persist()
@@ -70,24 +75,43 @@ function walk(dt,dir){
 }
 function events(list){
   for(const e of list){
-    sound(['wave','stun','roar'].includes(e.kind)?'thunder':e.kind)
+    sound(e.crit?'critical':['wave','stun','roar'].includes(e.kind)?'thunder':e.kind)
+    if(e.kind==='victory'){
+      const result=reward(w)
+      if(result){
+        change('rest')
+        sound('hammer')
+        const t=w.trial
+        modal(t.floor===finalFloor?'心如明镜':'破阵 · '+t.name,
+          '<p>灵气 +'+result.gain+'　·　新剑已收入行囊</p><p><b>'+swordName(result.item)+'</b></p>'+
+          (t.floor===finalFloor?'十八重尽破。眼前最后一道剑影，原来是初过石桥时的自己。再登台可继续磨剑。':'下一重可直接挑战，也可回村整备。'),
+          [...(nextRealm(w)?.ready?[['rise','突破 · '+nextRealm(w).name]]:[]),['trial','下一重'],['home','回村整备']],'问 心 台　·　第 '+t.floor+' 重')
+      }
+    }
+    if(e.kind==='reinforce')notify('第 '+w.trial.wave+' 阵 · 来敌',1100)
     if(e.kind==='summon')notify('山中哨响 · 妖狼来援')
     if(e.kind==='stun')notify('雷角兽撞柱 · 趁隙出剑',1500)
     if(e.kind==='roar')notify('雷波将至 · 退到西侧高台',2000)
-    if(['hit','hurt','evade','flight','dodge'].includes(e.kind))
+    if(['hit','hurt','evade','flight','dodge','qiSlash'].includes(e.kind))
       w.fx.push({...e,start:w.timeMs,life:e.kind==='flight'?480:405})
     if(w.training&&e.kind==='hit')sound('hammer')
-    if(e.kind==='kill'){
+    if(e.kind==='kill'&&!w.trial){
+      const gain=earn(w,e.target)
+      const item=rollDrop(w,e.target)
+      if(item)w.fx.push({kind:'loot',tier:item.tier,start:w.timeMs,life:1500,position:e.position.slice()})
       const has=w.chapter.thunder
       if(e.target.kind==='boss'){
         settle(w);w.waves=[]
         w.enemies=w.enemies.filter(a=>!a.summon)
         w.places.push({id:'loot',name:'雷纹古剑',kind:'spot',pos:e.position.slice()})
-        notify('雷声已歇 · 古剑出水',3000)
+        notify('古剑出水 · 灵气 +'+gain+'　按 C 内观',3000)
       }
       progress(w,e)
-      if(!has&&w.chapter.thunder)notify('拾得雷纹穗 · 第三剑可留印')
-      if(e.target.kind==='handler')notify('哨声止息 · 潭边不再有群狼来援')
+      refresh(w)
+      if(gain&&e.target.kind!=='boss'){
+        const note=!has&&w.chapter.thunder?'拾得雷纹穗 · 第三剑可留印':e.target.kind==='handler'?'哨声止息':''
+        notify([note,item?swordName(item)+' 入囊':'','灵气 +'+gain].filter(Boolean).join('　'))
+      }
       persist()
     }
   }
@@ -103,15 +127,16 @@ function tick(dt){
   if(w.loading||w.paused)return
   for(const a of [hero,...w.enemies]){a.prev=a.pos;a.moving=false}
   if(!hero.action)walk(dt,cmd.dir)
-  if(hero.action==='Cast'&&(hero.animMs+=dt)>=600)hero.action=null
   const list=stepCombat(w,cmd,dt)
   if(w.practice)list.push(...practiceSweep(w,dt))
-  if(w.zone==='pool'&&!w.cleared&&w.enemies.some(e=>e.kind==='boss'&&e.hp>0))
+  if(w.trial)list.push(...advanceTrial(w,dt))
+  if((w.trial||w.zone==='pool'&&!w.cleared)&&w.enemies.some(e=>e.kind==='boss'&&e.hp>0))
     list.push(...stepBoss(w,dt))
   stepMarks(w,list,dt)
   events(list)
   w.fx=w.fx.filter(f=>w.timeMs-f.start<f.life)
-  if(hero.hp<=0)modal('胜败乃常事','耳边又响起了锤声。装备和已学会的招式都会保留。',[['revive','在休息点醒来']])
+  if(w.trial&&hero.hp<=0)modal('心神未定','本重试炼未通过，已通关的层数和奖励都会保留。',[['retry','重新挑战'],['revive','回村整备']])
+  else if(hero.hp<=0)modal('胜败乃常事','耳边又响起了锤声。装备和已学会的招式都会保留。',[['revive','在休息点醒来']])
 }
 function training(practice){
   w.practice=practice;w.training=!practice
@@ -133,18 +158,26 @@ function cast(){
   events(hits)
   if(w.training){
     progress(w,{kind:'qi'});w.training=false;w.enemies=[];populate(w);persist()
-    notify('引气入体 · 炼气初成',3500)
+    notify('炼气初成　·　Q 裂空剑气　·　C 内观',4500)
     sound('hammer')
   }
 }
 function change(kind){
-  progress(w,{kind});persist()
+  progress(w,{kind});refresh(w);persist()
 }
 function act(key){
   if(w.loading)return
   unlock()
+  if(!hero.hp&&key==='retry'&&w.trial){close();enter('arena');return}
   if(!hero.hp){if(key==='revive'){close();hero.hp=hero.maxHp;change('rest');enter(w.checkpoint)}return}
   const ch=w.chapter
+  if(/^(records|restore|download|upload|(write|replace|read)[123])$/.test(key)){
+    pause();records(w,key);return
+  }
+  if(/^art[0-2]$/.test(key)&&canMeditate(w)){
+    w.cultivation.art=Number(key.at(-1));refresh(w);persist()
+    sound('heal');meditation(w,'正在运转'+arts[w.cultivation.art][0]);return
+  }
   const targets=[...w.npcs,...w.places]
   const closeTo=targets.find(o=>o.id===key)
   if(closeTo?.kind==='exit'){enter(closeTo.to,closeTo.start);return}
@@ -153,9 +186,32 @@ function act(key){
     const changeSword=key.startsWith('equip-')
     const sword=changeSword?w.inventory[Number(key.slice(6))]:w.equipment.sword
     equip(w,sword?.id??null,changeSword?w.equipment.tassel:key.slice(4))
-    persist();bag(w);return
+    refresh(w);persist();bag(w);return
   }
   switch(key){
+    case 'cultivate':pause();meditation(w);return
+    case 'rise':
+      if(w.trial?.done&&ascend(w)){
+        persist();sound('heal')
+        modal('破境 · '+realm(w),'气血回满，伤害与暴击率提升。',[['trial','下一重'],['home','回村整备']])
+      }
+      return
+    case 'ascend':
+      if(canMeditate(w)&&ascend(w)){
+        persist();sound('thunder');meditation(w,'破境成功 · '+realm(w)+'　气血已回满')
+      }
+      return
+    case 'trial':{
+      if(!ch.returned||!ch.qi)return
+      const t=challenge(w.cultivation.floors+1)
+      modal('问心台 · '+t.name,
+        '<p>一剑照心，所见皆为旧日之影。连破 <b>'+t.count+' 阵</b>，可得灵气与一柄玄品以上的剑。第六、十二重必得天品以上，第十八重必得仙品。</p>'+
+        '<p>入场气血回满，补足三份药。阵间踏入中央青圈回春。'+t.rule+(t.floor%3===0?'守关雷角兽出现时，西侧可躲避雷波。':'')+'</p>',
+        [['climb','登台'],w.trial?['home','回村']:['close','稍后再来']],'第 '+t.floor+' 重　·　'+realm(w))
+      return
+    }
+    case 'climb':if(ch.returned&&ch.qi){close();enter('arena')}return
+    case 'home':close();change('rest');enter('village');return
     case 'bag':pause();bag(w);return
     case 'loot':
       if(collect(w)){
@@ -166,11 +222,12 @@ function act(key){
     case 'again':
       if(restart(w)){change('rest');close();enter('village');notify('山雨又来 · 妖兽重现')}
       return
-    case 'close':close();return
-    case 'pause':modal('暂歇片刻','雨声渐远，剑意未散。',[['close','继续'],['help','操作'],['mute',w.mute?'开启音效':'关闭音效']]);return
+    case 'close':if(w.trial?.done){act('home');return}close();return
+    case 'pause':modal('暂歇片刻','雨声渐远，剑意未散。',[['close','继续'],['records','存档'],['help','操作'],['mute',w.mute?'开启音效':'关闭音效'],...(w.trial?[[ 'home','退出试炼']]:[])]);return
     case 'mute':w.mute=toggleMute();close();return
     case 'help':pause();help();return
     case 'guide':{
+      if(w.trial){act('pause');return}
       const o=targets.find(o=>o.id===objective(w)[0])
       if(o)input.seek(o)
       else notify('诱使雷角兽撞上石柱，趁机出剑')
@@ -180,6 +237,7 @@ function act(key){
     case 'skill0':input.slash();return
     case 'skill1':input.dash();return
     case 'skill2':cast();return
+    case 'skill4':if(ch.qi)input.qi();else notify('向阿绫学会引气后，方可施展剑气');return
     case 'skill3':
       if(!w.potions||hero.hp>=hero.maxHp)return notify(w.potions?'气血充盈':'药已用尽，回村休息可补充')
       w.potions--;hero.hp=Math.min(hero.maxHp,hero.hp+45);sound('heal');persist();return
@@ -189,7 +247,7 @@ function act(key){
       }else{
         if(w.pendingSword&&collect(w))notify('铁匠已将遗落的古剑交还')
         if(w.cleared){change('return');w.practice=false;populate(w)}
-        modal('陆铁匠',w.cleared?'丫头回家了，桥也修好了。潭底的剑沾了雷气，拿到院里试试看。':'过了石桥往银杏岭去。山上有人吹哨唤狼，走水磨那条路也能到剑坊。',[['rest','歇脚补药'],...(w.cleared?[[ 'again','再战沉剑潭']]:[]),['close','告辞']])
+        modal('陆铁匠',w.cleared?'丫头回家了，桥也修好了。潭底的剑沾了雷气。村里那方问心台，已有百年没人登过，你可愿一试？':'过了石桥往银杏岭去。山上有人吹哨唤狼，走水磨那条路也能到剑坊。',[['rest','歇脚补药'],...(w.cleared?[['trial','登问心台'],['again','再战沉剑潭']]:[]),['close','告辞']])
       }
       return
     case 'accept':change('accept');close();sound('heal');input.seek(targets.find(o=>o.id==='bridge'));return
@@ -209,9 +267,13 @@ function act(key){
 }
 function paint(alpha){
   view.draw(w,alpha);overlay(w,view)
-  const tip=w.training?'按住左侧木桩连斩 · 出现剑印后按右键':
+  if(w.trial)signs(w,view,document.querySelector('#effects').getContext('2d'))
+  const tip=w.trial?(w.trial.spring?'阵间回春 · 踏入中央青圈':w.trial.storm?(w.trial.ward?'玄冰将至 · 踏入蓝圈':'落雷将至 · 闪出红圈'):hero.riposteMs>0?'反击 · 下一击必暴':''):
+    w.training?'按住左侧木桩连斩 · 出现剑印后按右键':
     w.zone==='village'&&!w.chapter.accepted&&!w.chapter.rescued?'点击铁匠交谈　·　WASD 移动　·　H 操作':
-    w.zone==='bridge'&&!w.chapter.thunder?'按住妖狼连斩　·　空格闪身':''
+    w.zone==='bridge'&&!w.chapter.thunder?'按住妖狼连斩　·　空格闪身':
+    w.zone==='forge'&&nextRealm(w)?.ready?'灵气充盈 · 按 C 突破境界':
+    w.zone==='forge'&&w.chapter.qi?'Q 剑气留印　·　右键归剑　·　C 内观':''
   hud(w,maps[w.zone][0],objective(w)[1],tip)
 }
 function frame(now){
@@ -233,6 +295,7 @@ async function start(){
     if(restored){
       const {hp,...progress}=restored
       Object.assign(w,progress)
+      refresh(w)
       hero.hp=hp>0?Math.min(hp,hero.maxHp):hero.maxHp
       message='已续上次行程 · '+maps[w.checkpoint][0]
     }

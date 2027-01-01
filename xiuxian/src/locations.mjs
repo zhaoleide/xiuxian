@@ -13,14 +13,19 @@ export function populate(w){
     place(to,name,x,y,'exit',to,start)
   }
   function enemy(id,kind,x,y,hp){
-    if(!w.defeated.includes(id))
-      w.enemies.push({id,kind,hp,maxHp:hp,pos:at(x,y),dir:-1.1})
+    if(w.defeated.includes(id))return
+    const elite=id==='mill2'||w.round>1&&['stripe','hunter','mill1'].includes(id)
+    const scale=1+Math.min(8,w.round-1)*(kind==='boss'?.22:.16)
+    hp=Math.round(hp*scale*(elite?1.3:1))
+    w.enemies.push({id,kind,hp,elite,maxHp:hp,pos:at(x,y),dir:-1.1})
   }
+  if(zone==='arena')return
   if(zone==='village'){
     place('smith','陆铁匠',28,37,'npc')
     road('bridge',78,20)
     if(ch.qi)road('forge',51,77,[26,71],'后山小径')
     if(w.cleared)place('lingHome','阿绫',35,36,'npc')
+    if(ch.returned)place('trial','问心台',45,64,'spot')
     if(ch.returned)place('practice','试剑坪',64,55,'spot')
   }else if(zone==='bridge'){
     road('village',10,70,[66,32])
@@ -55,7 +60,8 @@ export function populate(w){
 export function objective(w){
   const ch=w.chapter
   switch(w.zone){
-    case 'village':return w.cleared?['smith',ch.returned?'整装再战':'向铁匠报平安']:
+    case 'arena':return ['trialHelp','第 '+w.trial.floor+' 重　·　第 '+w.trial.wave+' / '+w.trial.count+' 阵']
+    case 'village':return w.cleared?(ch.returned?['trial','问心台试炼']:['smith','向铁匠报平安']):
       ch.qi?['forge','经小径前往剑坊']:ch.accepted?['bridge','过桥寻人']:['smith','与铁匠交谈']
     case 'bridge':return ['fork','循锤声入山']
     case 'fork':return ['forge',w.handlerDead?'前往铸剑坊':'上山追哨声，或绕行水磨']

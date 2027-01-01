@@ -3,11 +3,11 @@ import {unlock} from './audio.mjs'
 
 export function controls(w,view,canvas,act){
   const keys=new Set()
-  let held=false,strike=false,dodge=false,aimPoint=null,target=null,object=null
+  let qiSlash=false,held=false,strike=false,dodge=false,aimPoint=null,target=null,object=null
   const h=w.hero
   function reset(){
-    keys.clear();held=strike=dodge=false;target=object=null
-    h.queuedAttack=null;w.path=[];w.hover=null
+    keys.clear();held=strike=dodge=qiSlash=false;target=object=null
+    h.qiBuffer=null;h.queuedAttack=null;w.path=[];w.hover=null
   }
   function seek(o){
     reset()
@@ -55,7 +55,7 @@ export function controls(w,view,canvas,act){
     keys.add(e.code)
     if(e.code==='Space'){e.preventDefault();dodge=true}
     if(e.code==='KeyJ')strike=true
-    const k={KeyF:'near',KeyK:'skill2',Digit1:'skill3',KeyH:'help',KeyP:'pause'}[e.code]
+    const k={KeyC:'cultivate',KeyQ:'skill4',KeyF:'near',KeyK:'skill2',Digit1:'skill3',KeyH:'help',KeyP:'pause'}[e.code]
     if(k)act(k)
   })
   window.addEventListener('keyup',e=>keys.delete(e.code))
@@ -76,10 +76,10 @@ export function controls(w,view,canvas,act){
         w.path=route(h.pos,target.pos,w.mesh)
       }
     }else target=null
-    const command={dir,aim,dodgeDir:dir??aim,dodge,attack,attackTarget:target}
+    const command={dir,qiSlash,aim,dodgeDir:dir??aim,dodge,attack,attackTarget:target}
     if(attack&&!held)target=null
-    strike=dodge=false
+    strike=dodge=qiSlash=false
     return command
   }
-  return {read,reset,seek,slash(){strike=true},dash(){dodge=true}}
+  return {read,reset,seek,qi(){qiSlash=true},slash(){strike=true},dash(){dodge=true}}
 }

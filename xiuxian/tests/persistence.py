@@ -10,14 +10,14 @@ def run(browser):
     def ready():
         page.wait_for_function('window.__test?.ready')
     def saved():
-        return js("JSON.parse(localStorage.getItem('tingleidu.v1'))")
+        return js("JSON.parse(localStorage.getItem('tingleidu.v2'))")
     page.goto(URL)
     ready()
-    js("localStorage.setItem('tingleidu.v1','broken')")
+    js("localStorage.setItem('tingleidu.v2','broken')")
     page.reload()
     ready()
-    assert js("localStorage.getItem('tingleidu.v1')")=='broken'
-    assert js("localStorage.getItem('tingleidu.v1.corrupt')")=='broken'
+    assert js("localStorage.getItem('tingleidu.v2')")=='broken'
+    assert js("localStorage.getItem('tingleidu.v2.corrupt')")=='broken'
 
     # Seed a cleared pool with an uncollected sword.
     js("window.__test.act('accept')")
@@ -25,7 +25,7 @@ def run(browser):
     data['chapter'].update(qi=True,rescued=True,thunder=True)
     sword=dict(id='sword-1',pierce=True,echo=False)
     data.update(checkpoint='forge',cleared=True,pendingSword=sword)
-    js("d=>localStorage.setItem('tingleidu.v1',JSON.stringify(d))",data)
+    js("d=>localStorage.setItem('tingleidu.v2',JSON.stringify(d))",data)
     page.reload()
     ready()
     js("__test.go('pool')")

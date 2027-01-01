@@ -1,16 +1,22 @@
-const key='tingleidu.v1'
+import {parseSword as sword} from './gear.mjs'
+import {initiate,realms,arts} from './growth.mjs'
+
+const key='tingleidu.v2', legacy='tingleidu.v1'
 const flags=['accepted','rescued','qi','thunder','wind','returned']
 
 function requireValue(ok){
   if(!ok)throw Error('存档数据无效')
 }
-function sword(value){
-  requireValue(typeof value?.id==='string' && value.id.length &&
-    typeof value.pierce==='boolean' && typeof value.echo==='boolean')
-  return {id:value.id,pierce:value.pierce,echo:value.echo}
+function advancement(d){
+  if(d.version===1)return initiate()
+  const {rank,art,essence,floors}=d.cultivation??{}
+  requireValue(Number.isInteger(rank)&&realms[rank]&&Number.isInteger(art)&&arts[art]&&
+    Number.isSafeInteger(essence)&&essence>=0&&Number.isSafeInteger(floors)&&floors>=0&&
+    (rank===0||d.chapter.qi&&floors>=realms[rank][2]))
+  return {rank,art,essence,floors}
 }
 function snapshot(d){
-  requireValue(d?.version===1 && Number.isSafeInteger(d.round) && d.round>=1 &&
+  requireValue([1,2].includes(d?.version) && Number.isSafeInteger(d.round) && d.round>=1 &&
     Number.isSafeInteger(d.potions) && d.potions>=0 && Number.isFinite(d.hp) && d.hp>=0 &&
     ['forge','village'].includes(d.checkpoint) && typeof d.handlerDead==='boolean' &&
     typeof d.cleared==='boolean')
@@ -22,20 +28,19 @@ function snapshot(d){
   const pendingSword=d.pendingSword===null?null:sword(d.pendingSword)
   requireValue(ids.size===inventory.length && (!pendingSword || (d.cleared && !ids.has(pendingSword.id))))
   const equipped=d.equipment.sword===null?null:sword(d.equipment.sword)
-  requireValue(!equipped || inventory.some(s=>s.id===equipped.id &&
-    s.pierce===equipped.pierce && s.echo===equipped.echo))
-  return {round:d.round,handlerDead:d.handlerDead,cleared:d.cleared,potions:d.potions,
+  requireValue(!equipped || inventory.some(s=>JSON.stringify(s)===JSON.stringify(equipped)))
+  return {cultivation:advancement(d),round:d.round,handlerDead:d.handlerDead,cleared:d.cleared,potions:d.potions,
     checkpoint:d.checkpoint,inventory,pendingSword,equipment:{tassel:d.equipment.tassel,sword:equipped},
     chapter:Object.fromEntries(flags.map(f=>[f,d.chapter[f]])),defeated:[...d.defeated],hp:d.hp}
 }
 
-function read(storage){
-  try{return storage.getItem(key)}
+function read(storage,slot=key){
+  try{return storage.getItem(slot)}
   catch{throw Error('无法读取存档，请检查浏览器存储权限')}
 }
-function backup(storage,raw){
+function backup(storage,raw,source=key){
   try{
-    let slot=key+'.corrupt'
+    let slot=source+'.corrupt'
     for(let i=1;;i++){
       const old=storage.getItem(slot)
       if(old===raw)return
@@ -43,28 +48,33 @@ function backup(storage,raw){
         storage.setItem(slot,raw)
         return
       }
-      slot=key+'.corrupt.'+i
+      slot=source+'.corrupt.'+i
     }
   }catch{throw Error('保存失败：旧存档备份失败，原档已保留')}
 }
 
 export function load(storage){
-  const raw=read(storage)
+  const current=read(storage)
+  const source=current===null?legacy:key
+  const raw=current??read(storage,legacy)
   if(raw===null)return null
-  try{return snapshot(JSON.parse(raw))}
+  try{return decode(raw)}
   catch{
-    backup(storage,raw)
+    backup(storage,raw,source)
     throw Error('存档损坏或版本不兼容，原档已备份')
   }
+}
+export function decode(raw){return snapshot(JSON.parse(raw))}
+export function encode(w){
+  const data=snapshot({...w,version:2,cultivation:w.cultivation??initiate(),hp:w.hero.hp})
+  return JSON.stringify({version:2,...data})
 }
 export function save(w,storage){
   const raw=read(storage)
   if(raw!==null){
-    try{snapshot(JSON.parse(raw))}
+    try{decode(raw)}
     catch{backup(storage,raw)}
   }
-  try{
-    const data=snapshot({...w,version:1,hp:w.hero.hp})
-    storage.setItem(key,JSON.stringify({version:1,...data}))
-  }catch{throw Error('保存失败，请检查存档数据和浏览器存储空间')}
+  try{storage.setItem(key,encode(w))}
+  catch{throw Error('保存失败，请检查存档数据和浏览器存储空间')}
 }

@@ -52,3 +52,28 @@ footer{margin-top:19px;display:flex;flex-wrap:wrap;gap:10px;justify-content:cent
 footer button,.copy button{border:1px solid #bda46b;background:#67452150;padding:6px 16px;font-size:15px}
 footer button:hover,.copy button:hover{background:#a5713360}
 @media(max-width:720px){#tools{flex-direction:column}#tip{white-space:normal;width:90vw}#enemy{top:15vh}#hotbar{gap:10px}#player,#objective{scale:.8;transform-origin:top left}#objective{transform-origin:top right}}
+
+#spirit{display:block;margin:4px 0 0 12px;color:#d1f6eb;font-size:clamp(12px,1.6vh,16px);text-shadow:inherit;letter-spacing:.04em}
+#spirit.full{color:#ffe09a;text-shadow:0 0 7px #ff8d2a,0 1px 2px black}
+.seal{cursor:pointer}
+#hotbar button:nth-child(5){order:1;background:
+ linear-gradient(130deg,transparent 43%,#72f6ec 48%,#fffbd4 49% 51%,#53dbc999 54%,transparent 64%),
+ radial-gradient(ellipse at 70% 30%,#7eddd8,#185155 43%,#07151f 74%)}
+#hotbar button:nth-child(5) b:before{content:"氣";position:absolute;font:italic bold clamp(23px,4.2vh,48px) var(--font);bottom:0;right:60%;text-shadow:0 1px 4px #082125;color:#fffce6}
+#hotbar button:nth-child(4){order:2}
+#panel:has(.cult),#panel:has(.record){width:min(560px,94vw)}
+.cult header{display:flex;align-items:center;justify-content:space-between;line-height:1.6}
+.cult header strong{font-size:32px;letter-spacing:.22em;color:#ffe3a7}
+.cult header div{text-align:right}
+.meridian{background:#060e12;height:6px;margin:10px 0;border:1px solid #776344}
+.meridian div{background:linear-gradient(to right,#268776,#a7fce3);height:100%;box-shadow:0 0 10px #3cdcc4}
+.cult-stats{color:#9ee4d5;padding:8px 0;text-align:center;font-size:14px}
+.cult button,.record{display:flex;align-items:center;gap:12px;width:100%;margin:6px 0;text-align:left;border:1px solid #ceae714d;background:#090e133d;padding:10px}
+.cult button[aria-pressed=true]{border-color:#9edec3;background:#36988124}
+.cult button:disabled{cursor:default;filter:none}
+.cult span,.cult i,.record span{font-size:13px;font-style:normal}
+.cult i{color:#9edec3;margin-left:auto}
+.record span{flex:1}
+.record button{padding:4px 9px}
+@media(max-width:920px){#tools{flex-direction:column}#tools button{width:30px;height:30px;font-size:15px}}
+@media(max-height:550px){#panel{padding:18px 24px}#panel h2{margin:0;font-size:19px}.copy{line-height:1.5}#tip{bottom:17vh}#notice{top:22vh}}

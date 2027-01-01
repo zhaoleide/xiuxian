@@ -1,21 +1,35 @@
+import {stats} from './growth.mjs'
 import {angle,clear,distance,move} from './nav.mjs'
 
 function event(kind,source,target=source,amount=0){
   return {kind,source,target,amount,position:target.pos.slice()}
 }
 
-export function damageEnemy(w,enemy,amount){
+export function damageEnemy(w,enemy,amount,source='blade'){
   if(enemy.hp<=0)return []
+  const {power,crit,recall}=stats(w)
+  const critical=!w.training&&(w.hero.riposteMs>0||(crit>0&&Math.random()<crit))
+  if(critical)w.hero.riposteMs=0
+  const exposed=enemy.kind==='boss'&&enemy.action==='Stunned'
+  amount=Math.round(amount*power*(source==='recall'?recall:1)*(critical?1.65:1)*(exposed?1.25:1))
   enemy.hp=Math.max(0,enemy.hp-amount)
   enemy.flashMs=120
-  const out=[event('hit',w.hero,enemy,amount)]
+  const out=[{...event('hit',w.hero,enemy,amount),crit:critical}]
   if(!enemy.hp)out.push(event('kill',w.hero,enemy,amount))
   return out
 }
 export function hurtHero(w,enemy,amount){
   const h=w.hero
   if(h.hp<=0)return []
-  if(h.action==='Dodge'&&h.animMs>=75&&h.animMs<225)return [event('evade',enemy,h)]
+  if(h.action==='Dodge'&&h.animMs>=75&&h.animMs<225){
+    if(w.chapter?.qi&&!h.riposted){
+      h.riposteMs=2400
+      h.riposted=true
+      w.qiCd=Math.max(0,(w.qiCd||0)-2000)
+    }
+    return [event('evade',enemy,h)]
+  }
+  amount=Math.round(amount*(1-stats(w).guard))
   h.hp=Math.max(0,h.hp-amount)
   h.flashMs=120
   if(!h.action){h.action='Hurt';h.animMs=0}
@@ -41,22 +55,62 @@ function contact(h,e,from,to){
 }
 function startSwing(w,dir,step,out){
   const h=w.hero
+  h.comboMs=0
   h.dir=dir;h.action='Slash'+step;h.animMs=0;h.step=step
   h.strikeId=w.strikeId=(w.strikeId??0)+1
   h.hitIds=new Set()
   h.queuedAttack=null
   out.push({...event('swing',h),step,strikeId:h.strikeId})
 }
+// Clip the centre line to the walkable surface, then test each target's own
+// sight line so that standing beside a wall does not allow a hit through it.
+function qiSlash(w,dir,out){
+  const h=w.hero, dx=Math.sin(dir), dz=Math.cos(dir)
+  const ray=event('qiSlash',h)
+  ray.end=h.pos.slice()
+  let range=0
+  for(let i=1;i<=90;i++){
+    const pos=w.mesh.at(h.pos[0]+dx*i*.08,h.pos[2]+dz*i*.08)
+    if(!w.mesh.ok(pos[0],pos[2]))break
+    ray.end=pos
+    range=i*.08
+  }
+  out.push(ray)
+  const hits=[]
+  for(const e of w.enemies){
+    if(e.hp<=0)continue
+    const x=e.pos[0]-h.pos[0],z=e.pos[2]-h.pos[2]
+    const along=x*dx+z*dz
+    if(along<0||along>range||Math.abs(x*dz-z*dx)>(e.kind==='boss'?1.26:.84))continue
+    if(clear(h.pos,e.pos,w.mesh))hits.push({e,along})
+  }
+  for(const {e} of hits.sort((a,b)=>a.along-b.along)){
+    out.push(...damageEnemy(w,e,32))
+    ray.mark=e.pos.slice()
+  }
+  w.qiCd=5000
+  Object.assign(h,{dir,action:'Cast',animMs:0,hitStop:0,queuedAttack:null,qiBuffer:null,comboMs:0})
+}
+
 function player(w,cmd,dt,out){
   const h=w.hero
   const aim=cmd.attackTarget?.hp>0?angle(h.pos,cmd.attackTarget.pos):cmd.aim??h.dir
   const slash=h.action?.startsWith('Slash')
-  if(cmd.dodge&&!h.dodgeCd&&(!h.action||slash&&h.animMs>=220)){
+  const ready=!h.action||slash&&h.animMs>=220
+  h.comboMs=Math.max(0,(h.comboMs||0)-dt)
+  h.riposteMs=Math.max(0,(h.riposteMs||0)-dt)
+  w.qiCd=Math.max(0,(w.qiCd||0)-dt)
+  if(h.qiBuffer&&(h.qiBuffer.ttl-=dt)<=0)h.qiBuffer=null
+  if(cmd.qiSlash&&w.chapter?.qi&&!w.qiCd)h.qiBuffer={dir:aim,ttl:340}
+  if(cmd.dodge&&!h.dodgeCd&&ready){
     h.action='Dodge';h.animMs=0;h.dir=cmd.dodgeDir??aim;h.dodgeCd=1200
-    h.queuedAttack=null
+    h.riposted=false
+    h.queuedAttack=h.qiBuffer=null
     out.push(event('dodge',h))
+  }else if(h.qiBuffer&&ready){
+    qiSlash(w,h.qiBuffer.dir,out)
   }else if(cmd.attack){
-    if(!h.action)startSwing(w,aim,1,out)
+    if(!h.action)startSwing(w,aim,h.comboMs>0?h.step%3+1:1,out)
     else if(slash&&h.animMs>=280)h.queuedAttack=aim
   }
   h.dodgeCd=Math.max(0,(h.dodgeCd||0)-dt)
@@ -70,6 +124,8 @@ function player(w,cmd,dt,out){
     const travel=ms=>1.48*(1-Math.cos(Math.PI*Math.min(ms,300)/300))
     move(h,h.dir,travel(t)-travel(prev),w.mesh)
     if(t>=300)h.action=null
+  }else if(h.action==='Cast'){
+    if(t>=600)h.action=null
   }else if(h.action==='Hurt'){
     if(t>=320)h.action=null
   }else if(h.action.startsWith('Slash')){
@@ -84,15 +140,16 @@ function player(w,cmd,dt,out){
       for(const e of w.enemies){
         if(e.hp<=0||h.hitIds.has(e.id)||!contact(h,e,Math.max(120,prev),Math.min(220,t)))continue
         if(!clear(h.pos,e.pos,w.mesh))continue
-        if(!h.hitIds.size)h.hitStop=45
         h.hitIds.add(e.id)
         const hits=damageEnemy(w,e,[12,14,22][h.step-1])
+        if(h.hitIds.size===1)h.hitStop=hits[0].crit?70:h.step===3?60:45
         Object.assign(hits[0],{strikeId:h.strikeId,step:h.step})
         out.push(...hits)
       }
     }
     if(t>=400){
       h.action=null
+      if(h.hitIds.size)h.comboMs=260
       if(h.queuedAttack!=null){
         startSwing(w,h.queuedAttack,h.step%3+1,out)
         h.animMs=t-400
@@ -107,7 +164,7 @@ function ai(w,e,dt,out){
   const action=name=>{e.action=name;e.animMs=0}
   e.animMs=(e.animMs||0)+dt
   if(!e.action){
-    if(d>8||!clear(e.pos,h.pos,w.mesh))return
+    if(w.zone!=='arena'&&(d>8||!clear(e.pos,h.pos,w.mesh)))return
     e.dir=angle(e.pos,h.pos)
     if(d>(handler?2:3.6)){
       move(e,e.dir,(handler?2.5:3.2)*dt/1000,w.mesh)
@@ -128,7 +185,18 @@ function ai(w,e,dt,out){
       e.connected=true
       out.push(...hurtHero(w,e,handler?16:12))
     }
-    if(e.animMs>=(handler?400:310))action('Recover')
+    if(e.animMs>=(handler?400:310)){
+      // Elite enemies turn once for the follow-up, then commit to the new line.
+      if(e.elite&&!e.followup&&distance(e.pos,h.pos)<(handler?2.35:4)&&clear(e.pos,h.pos,w.mesh)){
+        e.followup=true
+        e.dir=angle(e.pos,h.pos)
+        action('Windup')
+        out.push(event('windup',e))
+      }else{
+        e.followup=false
+        action('Recover')
+      }
+    }
   }else if(e.action==='Recover'&&e.animMs>=1050)action(null)
 }
 

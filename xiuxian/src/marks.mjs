@@ -10,6 +10,7 @@ export function stepMarks(w,events,dtMs){
   for(const m of w.marks)m.ttl-=dtMs
   w.marks=w.marks.filter(m=>m.ttl>0)
   for(const e of events){
+    if(e.kind==='qiSlash'&&e.mark)mark(w,e.mark)
     if(e.kind==='evade'){
       if(w.equipment.tassel==='wind')mark(w,e.position)
       w.echoReady=!!w.equipment.sword?.echo
@@ -45,7 +46,7 @@ export function recall(w){
     hits.sort((a,b)=>a.t-b.t)
     for(const [i,{e}] of hits.entries()){
       const amount=i>0&&w.equipment.sword?.pierce?26:20
-      out.push(...damageEnemy(w,e,amount))
+      out.push(...damageEnemy(w,e,amount,'recall'))
     }
   }
   w.marks.length=0

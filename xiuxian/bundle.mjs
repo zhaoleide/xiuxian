@@ -18,8 +18,9 @@ const result=await build({
   define:{'globalThis.__offlineAssets':'offlineAssets'}
 })
 const script='const offlineAssets='+JSON.stringify(embedded)+';\n'+result.outputFiles[0].text
-const css=(await read('style.css')).replaceAll(/assets\/([a-z]+\.png)/g,(_,name)=>embedded[name])
+const css=(await read('style.css')+await read('gear.css')).replaceAll(/assets\/([a-z]+\.png)/g,(_,name)=>embedded[name])
 const html=(await read('index.html'))
+  .replace('<link rel="stylesheet" href="gear.css">','')
   .replace(/<script type="importmap">.*?<\/script>/s,'')
   .replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+css+'</style>')
   .replace('href="assets/portrait.png"','href="'+embedded['portrait.png']+'"')

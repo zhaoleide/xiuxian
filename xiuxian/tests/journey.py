@@ -96,15 +96,17 @@ def run(browser):
     fight('boss')
     assert state()['cleared'] and state()['pendingSword']
     item=state()['pendingSword']
+    prior=state()['inventory']
+    assert any(s['id']=='drop-1-hunter' for s in prior)
     page.reload()
     ready()
     assert state()['pendingSword']==item
     seek('village','village')
     seek('smith')
     use('close')
-    assert state()['inventory']==[item]
+    assert state()['inventory']==prior+[item]
     use('bag')
-    use('equip-0')
+    use('equip-'+str(len(prior)))
     use('tie-wind')
     use('close')
     assert state()['equipment']==dict(sword=item,tassel='wind')
@@ -112,7 +114,7 @@ def run(browser):
     use('again')
     page.wait_for_function('!__test.snapshot().loading')
     assert state()['round']==2 and not state()['handlerDead'] and not state()['cleared']
-    assert state()['inventory']==[item]
+    assert state()['inventory']==prior+[item]
     seek('forge','forge')
     seek('pool','pool')
     assert any(a['id']=='boss' for a in state()['enemies'])
