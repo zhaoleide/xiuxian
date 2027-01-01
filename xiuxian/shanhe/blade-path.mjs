@@ -71,10 +71,12 @@ export function bladeLight(c,x,y,u,h,g,pose){
 // Recoil is visual only. Keep enemy feet, bars, target selection and all
 // collision tests at the simulation's location.
 export function reaction(e,hero,t){
-  const age=t-(e.flash-.13)
-  if(!(age>0&&age<.17)||e.dummy)return null
-  const dx=e.x-hero.x,dy=e.y-hero.y
-  const k=age/.17
-  const strength=(e.boss?.036:.143)*Math.sin(k*Math.PI)*(1-k)**.61/(Math.hypot(dx,dy)||1)
-  return {x:dx*strength,y:dy*TY*strength}
+  const hit=e.impact,weight=hit?.weight??0
+  const age=t-(hit?.start??e.flash-.13),span=.17+.026*weight
+  if(!(age>0&&age<span))return null
+  const dir=hit?.dir??Math.atan2(e.y-hero.y,e.x-hero.x)
+  const k=age/span
+  const impulse=k<.25?Math.sin(k*2*Math.PI):.5+.5*Math.cos((k-.25)*Math.PI/.75)
+  const strength=(e.boss?.26:e.dummy?.32:1)*[.14,.235,.31,.405][weight]*impulse
+  return {x:Math.cos(dir)*strength,y:Math.sin(dir)*TY*strength}
 }

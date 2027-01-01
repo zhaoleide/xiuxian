@@ -36,6 +36,7 @@ export function run({i=0,school='sword',secret=false,seconds=600,seed=810,trace=
   const a=g.auto
   for(let t=0;t<seconds*30;t++){
     step(g,1/30)
+    if(g.hero.roll||g.hero.action==='Dodge')assert.fail('挂机不应触发踏风或传送身法')
     max=Math.max(g.enemies.length,max)
     minimum=Math.min(minimum,g.hero.hp/g.hero.maxHp)
     if(!prev&&g.respawn)death++
@@ -68,8 +69,10 @@ if(process.argv[1]?.endsWith('soak.mjs')){
         for(let j=0;j<runs;j++){
           const test=run({i,school,secret,seed:810+j*37,trace:debug})
           console.log(JSON.stringify(test))
-          assert.ok(test.active&&test.secs===600&&test.kills&&test.longest<90,JSON.stringify(test))
-          if(!i&&secret)assert.equal(test.level,8)
+          assert.ok(test.active&&test.secs===600&&test.kills&&test.longest<30,JSON.stringify(test))
+          // 旧目标是十分钟解锁前七招。加快刷新后仍需达到目标，
+          // 同时不能跳过整个听雷郡的推荐等级。
+          if(!i&&secret)assert.ok(test.level>=8&&test.level<=r.max,JSON.stringify(test))
           values.push(test.xp/10)
         }
         rates.push(median(values))
@@ -81,7 +84,7 @@ if(process.argv[1]?.endsWith('soak.mjs')){
     if(!quick)for(const secret of [false,true]){
       const long=run({school,secret,seconds:3600})
       console.log('HOUR',JSON.stringify(long))
-      assert.ok(long.active&&long.kills>250&&long.longest<90&&long.secs===3600)
+      assert.ok(long.active&&long.kills>250&&long.longest<30&&long.secs===3600)
     }
   }
 }

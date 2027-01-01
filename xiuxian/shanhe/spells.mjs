@@ -18,7 +18,7 @@ function begin(g,id,dir,action,duration,cd) {
   const h = g.hero
   h.cooldowns ??= {}
   h.cooldowns[id] = g.time+cd
-  Object.assign(h,{dir,action,actionId:id,actionStart:g.time,actionEnd:g.time+duration,busyUntil:g.time+duration,moving:false})
+  Object.assign(h,{dir,action,actionId:id,contact:null,actionStart:g.time,actionEnd:g.time+duration,busyUntil:g.time+duration,moving:false})
 }
 
 function trigger(g,id,point) {

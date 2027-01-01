@@ -3,29 +3,57 @@ import {enemyHit} from './monsters.mjs'
 import {trainingHit} from './stories.mjs'
 import {grant} from './rewards.mjs'
 import {dist} from './path.mjs'
+import {skill} from './skills.mjs'
 
-export function strike(g,e,base,source){
+const finishers=new Set(['s7','s11','t7','t10','t11'])
+function contact(g,e,source,amount,crit,direction){
+  const h=g.hero
+  const heavy=source==='basic'?h.step===3:finishers.has(source)
+  const weight=crit?3:heavy?2:source==='basic'?0:1
+  const dir=direction??Math.atan2(e.y-h.y,e.x-h.x)
+  const hit={kind:'hit',start:g.time,duration:crit?.88:.6,x:e.x,y:e.y,amount,crit,source,weight,dir}
+  g.effects.push(hit)
+  e.flash=g.time+.13
+  // 多段攻击保留每笔伤害，同一瞬间的姿势和声音只取最重的一击。
+  if(e.impact?.start!==g.time||weight>e.impact.weight)e.impact=hit
+  if(h.actionId===source&&g.time-h.actionStart<=(skill(source)?.windup??.17)+.05&&
+    (!h.contact||h.contact.start===g.time&&weight>h.contact.weight))h.contact=hit
+  if(!g.impactVoice||weight>g.impactVoice.weight)g.impactVoice=hit
+}
+
+// Resolve the sound after the entire volley. A low-priority tick from a
+// lingering field must not suppress a newly landed critical strike.
+export function playContact(g){
+  const hit=g.impactVoice
+  if(!hit)return
+  g.impactVoice=null
+  const {weight,source}=hit
+  if(g.time<g.nextClang&&weight<=g.clangWeight)return
+  g.clangWeight=weight
+  g.nextClang=g.time+.12
+  g.sound(weight===3?'critical':source==='basic'?weight===2?'finisher':'hit':
+    source?.[0]==='t'?'boltHit':'edgeHit')
+}
+
+export function strike(g,e,base,source,direction){
   const {hero:h,stats:s}=g
   if(e.hp<=0||h.hp<=0||base<=0||!g.enemies.includes(e))return 0
   const crit=h.riposteUntil>g.time||g.rng()<s.crit
   const raw=base*s.power*(crit?1.65:1)
   const amount=e.dummy?raw:enemyHit(g,e,raw,source)
   if(amount<=0)return 0
-  const hp=Math.min(e.hp,Math.max(1,Math.round(amount)))
+  // 飘字保留暴击、破绽和减伤结算出的整击威力，实扣不超过余血。
+  const damage=Math.max(1,Math.round(amount)),hp=Math.min(e.hp,damage)
   h.riposteUntil=0
   if(e.dummy)trainingHit(g,source)
   else{
     e.hp-=hp
     g.lastFight=g.time
   }
-  e.flash=g.time+.13
-  g.effects.push({kind:'hit',start:g.time,duration:.6,x:e.x,y:e.y,amount:hp,crit,source})
-  if(g.time>(g.nextClang||0)){
-    g.sound(crit?'critical':'hit')
-    g.nextClang=g.time+.12
-  }
+  contact(g,e,source,damage,crit,direction)
   if(e.hp===0){
-    g.effects.push({kind:'death',start:g.time,duration:.42,x:e.x,y:e.y,rig:e.kind,dir:e.dir,scale:e.scale})
+    g.effects.push({kind:'death',start:g.time,duration:.42,x:e.x,y:e.y,rig:e.kind,dir:e.dir,
+      scale:e.scale,impact:e.impact})
     grant(g,e)
     if(e===g.target)g.target=null
   }

@@ -1,6 +1,7 @@
 import {angle,at,blink,clip,distance,effect,groundCast,grounded,lock,moveTo,nearest,offset,position,relic,shock} from './spell-state.mjs'
 
 const charged = (g,e) => e.shock>0 && e.shockUntil>g.time
+const outward = (center,e) => distance(center,e)>.01 ? angle(center,e) : undefined
 function around(g,point,radius) {
   return g.enemies.filter(e=>e.hp>0 && distance(point,e)<=radius && g.visible(point,e))
 }
@@ -12,7 +13,7 @@ function chain(g,id,first) {
     effect(g,id,'chain',from,.34,.16,e,{hop:hit.size})
     const pierce = hit.size>0 && g.p.equipment?.sword?.pierce
     hit.add(e)
-    g.hit(e,pierce ? 26 : 20,id)
+    g.hit(e,pierce ? 26 : 20,id,angle(from,e))
     shock(g,id,e)
     from = e
     e = nearest(g,from,next=>!hit.has(next) && distance(from,next)<=4 && g.visible(from,next))
@@ -27,7 +28,7 @@ function field(g,id,start,point) {
     at(g,start+i*(banner?1:.6),()=>{
       effect(g,id,banner?'ring':'bolt',point,.3,radius)
       for (const e of around(g,point,radius)) {
-        g.hit(e,banner ? 14 : 12,id)
+        g.hit(e,banner ? 14 : 12,id,outward(point,e))
         if (banner) shock(g,id,e)
       }
     })
@@ -45,7 +46,7 @@ function detonate(g,id,targets) {
     for (const e of around(g,center,2.4)) {
       const count = hits.get(e) || 0
       if (count>=3) continue
-      if (g.hit(e,(14+stacks*7)*g.stats.recall,id)>0) hits.set(e,count+1)
+      if (g.hit(e,(14+stacks*7)*g.stats.recall,id,outward(center,e))>0) hits.set(e,count+1)
     }
   }
   relic(g,id,new Set(hits.keys()))
@@ -132,7 +133,7 @@ function wave(g,id,start,center,range) {
       for (const e of around(g,center,range*i/4)) {
         if (hits.has(e)) continue
         hits.add(e)
-        g.hit(e,30,id)
+        g.hit(e,30,id,angle(center,e))
         if (e.hp>0 && distance(center,e)<=2 && !e.elite && !e.boss) {
           const end = offset(e,angle(center,e),1.8)
           moveTo(g,e,clip(g,e,end,true))
@@ -159,7 +160,7 @@ function dragon(g,id,start,from,dir,range) {
       for (const e of around(g,b,1.6)) {
         if (hits.has(e) || !g.visible(from,e)) continue
         hits.add(e)
-        g.hit(e,42,id)
+        g.hit(e,42,id,angle(a,b))
       }
     })
     prev = b
@@ -176,7 +177,7 @@ function judgement(g,id,targets) {
       const count = hits.get(e)||0
       if (count>=3) continue
       hits.set(e,count+1)
-      g.hit(e,count ? 12 : 48,id)
+      g.hit(e,count ? 12 : 48,id,outward(p,e))
     }
   }
 }

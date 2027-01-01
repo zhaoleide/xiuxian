@@ -2,6 +2,8 @@ import {project,TY} from './scenery.mjs'
 import {dist,clamp} from './path.mjs'
 import {pointsOfInterest} from './activities.mjs'
 import {objective} from './stories.mjs'
+import {damageNumber} from './damage-numbers.mjs'
+import {hudScale} from './format.mjs'
 
 export const tierColors=['#e3dcd0','#a5eb97','#8fdaff','#d9a3ff','#ffb761','#ffe585']
 // Reuse outlined glyphs, especially for repeated damage rolls. The bounded
@@ -110,19 +112,28 @@ function units(c,cam,g,size,protectedHero){
     caption(c,text,x,py-5,strong?size:Math.max(12,size-2),color)
     if(hint)caption(c,hint,x,py-size-9,size-1,'#ffdf84')
   }
+  return reserved
 }
 const columns=[0,1,-1,2,-2,3,-3,4,-4]
-function numbers(c,cam,g,size,hero,debuff){
+const importance=f=>f.crit?3:f.kind==='hurt'||f.label?2:f.kind==='reward'?0:1
+// Keep an assigned lane until this number expires. Neighbours should not
+// shove a live number up and down as volleys arrive and fade.
+const lanes=new WeakMap()
+function numbers(c,cam,g,size,hero,debuff,occupied){
   if(g.noNumbers||!g.effects.length)return
   // A volley may kill a whole pack in one simulation step. Sum its XP once,
   // away from the blades, retaining the separate labels for actual drops.
-  const occupied=[],rewards=new Map()
-  for(const f of g.effects)if(f.kind==='reward'&&f.start<=g.time&&g.time<f.start+f.duration){
+  const rewards=new Map(),events=[]
+  for(const f of g.effects){
+    if(f.start>g.time||g.time>=f.start+f.duration)continue
+    if(f.kind==='hit'||f.kind==='hurt'||f.kind==='miss'||f.kind==='reward')events.push(f)
+    if(f.kind!=='reward')continue
     if(!rewards.has(f.start))rewards.set(f.start,{count:0,xp:0,duration:f.duration})
     const batch=rewards.get(f.start)
     batch.count++
     batch.xp+=f.xp
   }
+  if(!events.length)return
   let rows=0
   for(const [time,batch] of rewards)if(batch.count>1){
     const k=(g.time-time)/batch.duration
@@ -130,15 +141,34 @@ function numbers(c,cam,g,size,hero,debuff){
     const y=hero.y+cam.u*(.98-.42*k)+(size+6)*rows++
     caption(c,'经验 +'+batch.xp,hero.x,y,size-1,'#d6f4b4')
   }
-  for(let j=g.effects.length-1;j>=0&&occupied.length<26;j--){
-    const f=g.effects[j]
+  // Reserve room for the real critical hits first, even when one volley
+  // produces more events than the display budget.
+  events.sort((a,b)=>importance(b)-importance(a)||a.start-b.start)
+  // Leave the player readout, quest, radar and auto report unobstructed.
+  // Use CSS units without measuring the DOM during a combat frame.
+  const ui=hudScale(cam.w,cam.h)
+  occupied.push({x:0,half:343*ui,top:0,bottom:122*ui},
+    {x:0,half:267*ui,top:0,bottom:277*ui},
+    {x:cam.w,half:253*ui,top:0,bottom:(g.auto?.active?445:230)*ui})
+  const budget=occupied.length+26
+  const compact=events.length>12
+  for(const f of events){
+    if(occupied.length>=budget)break
     const hurt=f.kind==='hurt',drop=f.kind==='reward'
-    if(!(drop||hurt||f.kind==='hit'||f.kind==='miss'))continue
     const k=(g.time-f.start)/f.duration
-    if(k<0||k>=1||drop&&!f.label&&(g.enemies.length>6||rewards.get(f.start)?.count>1))continue
+    if(drop&&!f.label&&(g.enemies.length>6||rewards.get(f.start)?.count>1))continue
     c.globalAlpha=clamp(3*(1-k),0,1)
     const p=project(cam,f)
+    const previous=lanes.get(f)
+    const lane=previous?.unit===cam.u&&previous.size===size&&previous.time<=g.time?previous:null
+    const small=lane?.small??compact
+    const sprite=(hurt||f.kind==='hit')&&damageNumber(f,size,g.time-f.start,small)
     let x=p.x+Math.sin(f.x*8+f.start*13)*14
+    const side=lane?.side??(x<hero.x?-1:1)
+    // Red losses sit beside the player, away from outgoing damage and
+    // the status text above the health bar.
+    if(hurt)x=p.x+side*(sprite.half+Math.max(39,cam.u*.9)+10*k)
+    if(f.crit)x+=side*size*1.4*k
     if(drop&&Math.abs(x-hero.x)<cam.u*1.36&&Math.abs(p.y-hero.y)<cam.u*2.2){
       x=hero.x+(x<hero.x?-1:1)*cam.u*1.4
     }
@@ -146,35 +176,43 @@ function numbers(c,cam,g,size,hero,debuff){
     // consecutive cuts keep their full rising arc without crossing the text.
     const post=g.practice
     const training=f.kind==='hit'&&post&&post.x===f.x&&post.y===f.y
-    const rise=training?cam.u*nameHeight(post)+size+14:cam.u*(drop?.81:2.32)
-    let y=p.y-rise-k*42
-    if(x<0||x>cam.w||y>cam.h+80)continue
-    const gap=size+(f.crit?12:5)
+    const rise=training?cam.u*nameHeight(post)+size+14:cam.u*(drop?.81:hurt?1.24:2.32)
+    let y=p.y-rise-(f.crit?size*(5.4*k-1.9*k*k):k*42)
+    if(p.x<0||p.x>cam.w||p.y<0||y>cam.h+80)continue
+    const gap=sprite?sprite.height:size+5
+    const half=sprite?sprite.half:drop?Math.max(36,(f.label?.length||0)*size*.5):size+3
+    // A far-side target may be closer to the top edge than the height of
+    // its damage arc. Leave room for the initial rebound and fan sideways.
+    if(f.crit){
+      y=Math.max(gap+10+16*(1-k),y)
+      x=clamp(x,half+6,cam.w-half-6)
+    }else if(y<gap)continue
     // Keep large groups of damage numbers off the player's head and fan
     // them to either side when there is no room left in the first column.
-    const startX=x,startY=y,side=x<hero.x?-1:1
+    const startX=x,startY=y
     let placed=false
     for(const column of columns){
-      x=startX+column*side*(drop?78:42)
-      if(x<12||x>cam.w-12)continue
-      y=startY
-      const half=debuff?size+gap:35
-      if(Math.abs(x-hero.x)<Math.max(half,.87*cam.u)){
+      x=startX+(lane?.dx||0)+column*side*(drop?78:Math.max(42,half*2.1))
+      if(x<half||x>cam.w-half)continue
+      y=Math.max(gap+5,startY+(lane?.dy||0))
+      if(Math.abs(x-hero.x)<half+Math.max(32,.75*cam.u)){
         const barY=Math.round(hero.y-2.4*cam.u)
         y=Math.min(y,hero.y-2.63*cam.u,barY-(debuff?size+16:6))
       }
-      for(let row=0;row<5&&y>=gap;row++,y-=gap){
-        if(occupied.some(v=>Math.abs(v.x-x)<(drop||v.drop?65:38)&&Math.abs(v.y-y)<Math.max(v.gap,gap)))continue
+      for(let row=0;row<5&&y>=gap;row++){
+        const other=occupied.find(v=>Math.abs(v.x-x)<half+v.half&&v.bottom>y-gap&&v.top<y)
+        if(other){y=other.top-2;continue}
         placed=true
         break
       }
       if(placed)break
     }
     if(!placed)continue
-    occupied.push({x,y,gap,drop})
+    if(!lane)lanes.set(f,{unit:cam.u,size,small,side,time:g.time,dx:x-startX,dy:y-startY})
+    occupied.push({x,top:y-gap,bottom:y,half})
     if(drop)caption(c,f.label||('经验 +'+f.xp),x,y,size-1,f.label?tierColors[f.tier]:'#d6f4b4')
-    else caption(c,f.kind==='miss'?'闪避':(hurt?'−':'')+f.amount,x,y,
-      size+(f.crit?11:hurt?5:2),f.kind==='miss'?'#a2ffff':hurt?'#ff9181':f.crit?'#ffd966':'#fffaf0')
+    else if(sprite)c.drawImage(sprite.tile,x-sprite.w/2,y-(gap+sprite.h)/2,sprite.w,sprite.h)
+    else caption(c,'闪避',x,y,size+2,'#a2ffff')
   }
   c.globalAlpha=1
 }
@@ -184,7 +222,7 @@ export function labels(c,cam,g,crowded){
   c.save();c.textAlign='center';c.lineJoin='round'
   placeNames(c,cam,g,size)
   const h=g.hero,pt=project(cam,h)
-  units(c,cam,g,size,crowded?pt:null)
+  const occupied=units(c,cam,g,size,crowded?pt:null)
   const debuff=h.freezeUntil>g.time?'冰冻':h.rootUntil>g.time?'束缚':h.poisonUntil>g.time?'中毒':h.slowUntil>g.time?'缓速':''
   if(h.hp<h.maxHp||g.mode!=='field'||g.auto?.active){
     bar(c,pt.x,Math.round(pt.y-2.4*cam.u),56,h.hp/h.maxHp,'#76e1a4')
@@ -194,6 +232,6 @@ export function labels(c,cam,g,crowded){
     const {x,y}=project(cam,z)
     caption(c,z.kind==='ward'?'护心':'安全',x,y+3,size-1,'#cbffff')
   }
-  numbers(c,cam,g,size,pt,debuff)
+  numbers(c,cam,g,size,pt,debuff,occupied)
   c.restore()
 }

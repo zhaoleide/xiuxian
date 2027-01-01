@@ -7,7 +7,6 @@ import {makeBuilds} from '../skills.mjs'
 import {remaining,tickSpells} from '../spells.mjs'
 import {newProfile} from '../profile.mjs'
 import {dist,flood,raster,rect,WATER} from '../path.mjs'
-import {inHazard} from '../monsters.mjs'
 import {location,rng} from '../world.mjs'
 
 // 小地图固定怪物站位，保留游戏里的寻路、碰撞、施法、伤害与掉落。
@@ -219,22 +218,155 @@ test('引爆等待三名感电者或三层精英，没有资源就普攻',()=>{
   }
 })
 
-test('受击危险先避让，安全掩体与无害预警不会阻挡输出',()=>{
+test('普通攻击预警下仍然能出剑，不消耗手动闪避',()=>{
   for(const flags of [{},{harmless:true},{safe:true}]){
     const g=arena()
     enemy(g,3)
-    const hazard={x:60,y:60,radius:1.4,warning:true,until:.6,...flags}
+    const hazard={kind:'pounce',x:60,y:60,radius:1.4,warning:true,until:.6,...flags}
     g.hazards=[hazard]
     startAuto(g)
     run(g,.27)
-    if(flags.harmless||flags.safe)assert.equal(hits(g,'s0').length,1)
-    else{
-      assert.ok(!inHazard(hazard,g.hero))
-      assert.equal(remaining(g,'s0'),0)
-      run(g,.4)
-      assert.equal(hits(g,'s0').length,1)
-    }
+    assert.equal(remaining(g,'dodge'),0)
+    assert.equal(hits(g,'s0').length,1)
+    assert.equal(dist(g.hero,g.auto.anchor),0)
+    run(g,.4)
+    const from=g.hero.x
+    assert.ok(manual(g,'dodge',{x:55,y:60})&&!g.auto.active)
+    run(g,.35)
+    assert.ok(from-g.hero.x>2.9)
   }
+})
+
+for(const [school,escape] of [['sword','s8'],['thunder','t8']]){
+  test(school+' 三道攻击预警同时覆盖脚下，原地开盾后还击',()=>{
+    const g=arena(school)
+    const e=enemy(g,3)
+    g.hazards=Array.from({length:3},(_,i)=>({kind:'pounce',owner:'m'+i,monster:true,
+      x:60,y:60,radius:1.4,warning:true,until:.48}))
+    startAuto(g)
+    run(g,.1)
+    assert.ok(g.hero.shield>0)
+    assert.equal(remaining(g,'dodge'),0)
+    assert.equal(dist(g.hero,g.auto.anchor),0)
+    run(g,.82)
+    assert.ok(e.hp<e.maxHp)
+  })
+
+  test(school+' 挂机不传送，身法和踏风都留给手动操作',()=>{
+    const g=arena(school,30)
+    g.p.builds[school].slots=[escape,null,null,null,null,null]
+    g.hero.marks.push({x:57,y:60,until:3})
+    g.hero.cooldowns.dodge=2
+    const e=enemy(g,1.6)
+    g.hazards=[{kind:'pounce',x:60,y:60,radius:1.2,warning:true,until:.6}]
+    startAuto(g)
+    run(g,.32)
+    assert.equal(remaining(g,escape),0)
+    assert.equal(dist(g.hero,g.auto.anchor),0)
+    assert.ok(e.hp<e.maxHp)
+  })
+}
+
+test('游龙过隙不穿过近身孤怪再折返',()=>{
+  const g=arena('sword',25)
+  g.p.builds.sword.slots=['s10',null,null,null,null,null]
+  const e=enemy(g,1.3)
+  startAuto(g)
+  run(g,.35)
+  assert.ok(e.hp<e.maxHp)
+  assert.equal(remaining(g,'s10'),0)
+  assert.equal(g.hero.x,60)
+})
+
+for(const change of ['死亡','冲到脚下','离开剑路','开始回巢']){
+  test('游龙过隙起手后唯一目标'+change+'，挂机不向空地突进',()=>{
+    const g=arena('sword',25)
+    g.p.builds.sword.slots=['s10',null,null,null,null,null]
+    const e=enemy(g,5)
+    startAuto(g)
+    run(g,4/30)
+    assert.ok(remaining(g,'s10')>0)
+    if(change==='死亡')e.hp=0
+    if(change==='冲到脚下')e.x=61.25
+    if(change==='离开剑路')e.y+=1.5
+    if(change==='开始回巢')e.returning=true
+    run(g,1/30)
+    assert.equal(g.hero.x,60)
+    assert.equal(remaining(g,'s10'),0)
+    assert.equal(g.hero.marks.length,0)
+    assert.ok(!g.effects.some(f=>f.kind==='dash'))
+  })
+}
+
+test('游龙过隙有接战目标能生效，手动释放仍可借位赶路',()=>{
+  for(const auto of [true,false]){
+    const g=arena('sword',25)
+    g.p.builds.sword.slots=['s10',null,null,null,null,null]
+    const e=auto&&enemy(g,5)
+    if(auto)startAuto(g)
+    else assert.ok(manual(g,'s10',{x:65,y:60}))
+    run(g,.26)
+    assert.ok(g.hero.x>=65.9&&remaining(g,'s10')>0)
+    if(auto)assert.ok(e.hp<e.maxHp)
+  }
+})
+
+test('技能冷却时改追近身新怪，普攻接上，不继续跑向远方',()=>{
+  const g=arena()
+  g.p.builds.sword.slots=[null,null,null,null,null,null]
+  const far=enemy(g,18)
+  startAuto(g)
+  run(g,.5)
+  const near=enemy(g,-1.65)
+  run(g,.8)
+  assert.ok(near.hp<near.maxHp)
+  assert.equal(far.hp,far.maxHp)
+  assert.ok(g.hero.x<61)
+})
+
+test('有减速网横在脚下且远程技能未转好时继续接敌，不能在预警边缘反复停步',()=>{
+  const g=arena()
+  g.p.builds.sword.slots=[null,null,null,null,null,null]
+  const e=enemy(g,4)
+  g.hazards=[{kind:'web',x:62,y:60,radius:1.5,until:5}]
+  startAuto(g)
+  run(g,1.2)
+  assert.ok(e.hp<e.maxHp)
+  assert.equal(remaining(g,'dodge'),0)
+})
+
+test('清营后就地等下一批，附近来怪直接拦截，不在起点和营地之间来回跑',()=>{
+  const g=arena()
+  const camp={x:76,y:60,id:'test-camp',count:1}
+  g.map.camps=[camp]
+  startAuto(g)
+  g.hero.x=75
+  const killed=Object.assign(enemy(g,16),{camp:camp.id,index:0,hp:1})
+  assert.equal(g.hit(killed,90,'basic'),1)
+  run(g,2)
+  assert.equal(g.hero.x,75)
+  const add=enemy(g,18)
+  run(g,.4)
+  assert.ok(add.hp<add.maxHp)
+  assert.equal(g.auto.anchor.x,60)
+})
+
+for(const school of ['sword','thunder'])test(school+' 聚灵谷普通预警不打断连续清怪，也不占用任何闪避',()=>{
+  const g=createGame(newProfile(),rng(810))
+  g.p.school=school
+  const gate=location(g.map,'gu')
+  Object.assign(g.hero,{x:gate.x,y:gate.y})
+  assert.ok(startSecret(g,0)&&toggleAuto(g))
+  let dodge=0,backtrack=0,dir
+  for(let i=0;i<30*120;i++){
+    step(g,1/30)
+    if(g.hero.roll||g.hero.action==='Dodge')dodge++
+    if(g.hero.moving&&dir!=null&&Math.cos(g.hero.dir-dir)<-.6)backtrack++
+    dir=g.hero.moving?g.hero.dir:null
+  }
+  assert.equal(dodge,0)
+  assert.ok(backtrack<8,backtrack)
+  assert.ok(g.auto.active&&g.auto.kills>=100,g.auto.kills)
 })
 
 test('定身无法避险时先用已装护盾，冰冻时不能出招',()=>{

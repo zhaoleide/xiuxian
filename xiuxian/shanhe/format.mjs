@@ -1,6 +1,7 @@
 import {skill} from './skills.mjs'
 import {swordName,enchantment} from '../src/gear.mjs'
 export const $=id=>document.getElementById(id)
+export const hudScale=(w,h)=>Math.max(.38,Math.min(1.45,w/1200,h/690))
 export const schools={sword:'剑修',thunder:'雷修'}
 export const keys=['K','Q','E','R','2','3']
 export const fmt=v=>Number(v||0).toLocaleString('zh-CN')

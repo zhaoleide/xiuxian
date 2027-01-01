@@ -86,6 +86,6 @@ export function policy(g,u){
     row('喝药阈值','间隔五秒，最多三瓶',select('threshold',['30%','45%','60%','75%'],[30,45,60,75]))+
     row('拾取与分解','仅处理新掉落，保护首领与任务物品',choice('全收','salvage',0,!cfg.salvage,false,'tiny')+choice('凡、灵折为锻材','salvage',1,cfg.salvage,false,'tiny'))+
     '<h3>施放顺序　<small>拖动或依次点两项交换</small></h3><div class="order">'+order+'</div>'+
-    '<p class="muted">先避险和保命，再按敌人数选群攻或单攻。没有合适的招式时普攻。</p>'+summary,
+    '<p class="muted">近敌优先，三只以上优先群攻。技能冷却时接普攻，血少时开盾、喝药。空格和身法保留给你手动使用。</p>'+summary,
     button('改配招','book')+stop+button(onlineMode(g)?'继续挂机':'开始挂机','goAuto','primary',mode==='trial'||g.lesson||g.event))
 }

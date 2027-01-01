@@ -65,6 +65,34 @@ test('本轮结束即停不会继续生成，也不会自动升难度',()=>{
   assert.equal(g.secret.completed,10)
   assert.ok(g.secret.resting&&!g.auto.active)
 })
+
+test('清完第一批不空等，普通波之间不到一秒就能再接敌',()=>{
+  for(const r of regions){
+    const g=arena(r.secret)
+    beginWaves(g,0)
+    g.enemies=[]
+    g.time=.4
+    advanceSecret(g,1/30)
+    assert.equal(g.enemies.length,4,r.realm)
+    g.enemies=[]
+    g.time=.8
+    advanceSecret(g,1/30)
+    assert.equal(g.secret.completed,1)
+    g.time=1.6
+    advanceSecret(g,1/30)
+    assert.equal(g.secret.wave,2)
+    assert.equal(g.enemies.length,6)
+  }
+})
+test('聚灵谷第一批仍有人时也有援军，已站在竹径的角色不被贴身刷新',()=>{
+  const g=arena('gu')
+  beginWaves(g,0)
+  Object.assign(g.hero,{x:24,y:16})
+  g.time=2.5
+  advanceSecret(g,1/30)
+  assert.equal(g.enemies.length,10)
+  for(const e of g.enemies.slice(6))assert.ok(Math.hypot(g.hero.x-e.x,g.hero.y-e.y)>=2)
+})
 test('第十波已结算，在休整最后一刻请求停挂仍不刷下一轮',()=>{
   const g=arena('gu')
   beginWaves(g,0)

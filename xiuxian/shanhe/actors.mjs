@@ -59,7 +59,7 @@ export function actor(ctx,c,a,x,y,images,g,live,restore=false) {
   const picture=images.get(sheet)
   if(!picture)return
   const flash=a.flash>g.time?Math.min(.48,(a.flash-g.time)*3.9):0
-  const kick=g.hero&&a!==g.hero&&reaction(a,g.hero,g.time)
+  const kick=g.hero&&a!==g.hero&&!a.departing&&reaction(a,g.hero,g.time)
   const dx=kick?kick.x*c.u:0,dy=kick?kick.y*c.u:0
   blit(ctx,sheet,picture,column,row,data.size,x-dim/2+dx,y-dim*data.foot+dy,dim,flash)
 }
@@ -72,11 +72,13 @@ export function departures(ctx,cam,images,g){
     const elapsed=g.time-f.start
     if(f.kind!=='death'||elapsed<0||elapsed>=.23||!poses[f.rig])continue
     const p=project(cam,f)
-    const t=elapsed/.23,drift=cam.u*t*(2-t)*.38
-    const recoil={kind:f.rig,scale:f.scale,dir:f.dir,action:'Stunned',actionEnd:f.start+.23}
+    const t=elapsed/.23,angle=f.impact?.dir??(f.dir+Math.PI)
+    const drift=cam.u*t*(2-t)*(.38+.105*(f.impact?.weight??0))
+    const recoil={kind:f.rig,scale:f.scale,dir:f.dir,action:'Stunned',actionEnd:f.start+.23,
+      departing:true,flash:f.start+.09}
     ctx.save()
     ctx.globalAlpha=.92*(1-t*t)
-    actor(ctx,cam,recoil,p.x-drift*Math.cos(f.dir),p.y+drift*(.23-.6*Math.sin(f.dir)),images,g)
+    actor(ctx,cam,recoil,p.x+drift*Math.cos(angle),p.y+drift*(.23+.62*Math.sin(angle)),images,g)
     ctx.restore()
     if(!--remaining)break
   }

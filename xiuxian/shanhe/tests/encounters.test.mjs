@@ -48,7 +48,7 @@ test('离开营地、重新进场和读档保留刷新时间，清完后一次�
   assert.equal(spawn().length,c.count-1)
   for(const e of spawn()){e.hp=0;recordKill(g,e)}
   const t=g.p.timers[c.id]
-  assert.ok(t>=25&&t<=45)
+  assert.ok(t>=5&&t<=9)
   const restored=field('he')
   restored.p=structuredClone(g.p)
   restored.hero={...c}
@@ -59,6 +59,39 @@ test('离开营地、重新进场和读档保留刷新时间，清完后一次�
   loadCamps(restored)
   loadCamps(restored)
   assert.equal(restored.enemies.filter(e=>e.camp===c.id).length,c.count)
+})
+test('漏怪时也能及时补位，补回的怪不叠在脚下，不能重复领奖',()=>{
+  const g=field('he'),c=g.map.camps[1]
+  g.hero={...c}
+  loadCamps(g)
+  const first=g.enemies.find(e=>e.camp===c.id)
+  first.hp=0
+  assert.ok(recordKill(g,first))
+  advanceTimers(g,5)
+  loadCamps(g)
+  const pack=()=>g.enemies.filter(e=>e.camp===c.id)
+  assert.equal(pack().length,c.count-1)
+  advanceTimers(g,18)
+  loadCamps(g)
+  const fresh=pack().filter(e=>e.index===first.index)
+  assert.equal(fresh.length,1)
+  assert.ok(fresh[0]!==first&&dist(fresh[0],g.hero)>=5)
+  assert.equal(recordKill(g,first),false)
+})
+test('进入旧档的刷怪区会缩短普通怪等待，首领与奇遇计时不变',()=>{
+  const g=field('he'),c=g.map.camps[1],other=g.map.camps[5]
+  g.hero={...c}
+  const timers=g.p.timers={'he-0':577,'event-he':512,[c.id]:39,[other.id+'-1']:166}
+  loadCamps(g)
+  assert.ok(timers[c.id]>0&&timers[c.id]<=9)
+  advanceTimers(g,9)
+  loadCamps(g)
+  assert.equal(g.enemies.filter(e=>e.camp===c.id).length,c.count)
+  g.hero={...other}
+  loadCamps(g)
+  assert.ok(timers[other.id+'-1']>0&&timers[other.id+'-1']<=23)
+  assert.equal(timers['he-0'],568)
+  assert.equal(timers['event-he'],503)
 })
 test('沉剑潭受引气门槛约束，召唤无营地计数、无奖励且计入同屏上限',()=>{
   const g=field('he'),c=g.map.camps[0]

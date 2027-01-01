@@ -4,7 +4,7 @@ import {drawDragon} from './dragon-light.mjs'
 
 // Use wider, unevenly spaced bends on a long bolt. Little secondary
 // filaments break up the contour without displacing either endpoint.
-function arc(c,x,y,tx,ty,w,seed,pal=violet,forks=2,bend=1){
+export function arc(c,x,y,tx,ty,w,seed,pal=violet,forks=2,bend=1){
   const dx=tx-x,dy=ty-y,len=Math.hypot(dx,dy)
   if(len<1||w<.1)return
   const n=Math.min(42,Math.max(6,Math.ceil(len/10)))

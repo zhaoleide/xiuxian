@@ -119,7 +119,8 @@ function report(g){
     return
   }
   const total=(a.grades||[]).slice(2).reduce((sum,n)=>sum+n,0)
-  const title=a.active?'挂机中　'+asTime(g.time-a.start):escapeText(a.reason)
+  const seconds=Math.ceil(p.timers[a.waitingFor]||0)
+  const title=!a.active?escapeText(a.reason):seconds?'挂机中 · '+seconds+' 秒后补怪':'挂机中　'+asTime(g.time-a.start)
   const more=g.mode==='secret'&&a.active?'<button data-action="stopRound">'+(a.stopAfterRound?'取消停挂':'本轮即停')+'</button>':''
   assign('autoReport','<b>'+title+'</b><br>击败 '+a.kills+'　经验 +'+fmt(a.xp)+'<br>灵气 +'+fmt(a.essence)+'　升级 '+a.levels+' 次<br>锻材 +'+a.materials+'　耗药 '+a.potions+' 瓶<br>获得 '+a.items+' 剑　玄品以上 '+total+
   (p.inventory.length>inventoryLimit*.9?'<br>行囊余 '+Math.max(0,inventoryLimit-p.inventory.length)+' 格':'')+'<br>'+more+'<button data-action="policy">策略</button>')

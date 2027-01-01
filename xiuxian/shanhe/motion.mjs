@@ -56,7 +56,7 @@ function advance(a,old,dt,hero,slide){
   }
   return {x,y,dir,goalX:a.x,goalY:a.y,pace,motion,sliding:!!slide,
     action:a.action,actionId:a.actionId,actionStart:a.actionStart,actionEnd:a.actionEnd,
-    castLight:a.castLight,roll:a.roll,windup:a.windup,hp:a.hp,flash:a.flash,moving:a.moving}
+    castLight:a.castLight,contact:a.contact,roll:a.roll,windup:a.windup,hp:a.hp,flash:a.flash,impact:a.impact,moving:a.moving}
 }
 
 function between(a,b,t){
@@ -127,11 +127,12 @@ export function createMotion(){
       if(a&&time<g.time&&actor.hp<a.hp){
         shown.hp=a.hp
         shown.flash=a.flash
+        shown.impact=a.impact
       }
       // An attack may finish or change on the tick just ahead of this picture.
       if(a&&time<g.time&&((actor.actionStart>time&&a.actionStart!==actor.actionStart)||
           (a.action&&a.actionEnd>time&&!actor.action))){
-        for(const k of ['action','actionId','actionStart','actionEnd','castLight','roll','windup'])shown[k]=a[k]
+        for(const k of ['action','actionId','actionStart','actionEnd','castLight','contact','roll','windup'])shown[k]=a[k]
       }else if(a?.castLight?.until>time&&!shown.castLight)shown.castLight=a.castLight
       positions.set(actor,shown)
       return shown

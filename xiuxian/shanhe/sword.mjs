@@ -14,7 +14,7 @@ export function prepareSword(g,s,point,dir) {
         effect(g,id,'line',h,.3,.84,stop)
         let last
         for (const e of along(g,h,stop,.84)) {
-          if (g.hit(e,32,id)>0) last = e
+          if (g.hit(e,32,id,dir)>0) last = e
         }
         if (last) mark(g,id,last)
       }
@@ -30,7 +30,7 @@ export function prepareSword(g,s,point,dir) {
           effect(g,id,'line',m,.4,.64,h)
           for (const [i,e] of along(g,m,h,.64).entries()) {
             const base = i>0 && g.p.equipment?.sword?.pierce ? 26 : 20
-            if (g.hit(e,base*g.stats.recall,id)>0) victims.add(e)
+            if (g.hit(e,base*g.stats.recall,id,angle(m,h))>0) victims.add(e)
           }
         }
         h.marks = h.marks.filter(m => !marks.includes(m))
@@ -57,7 +57,7 @@ export function prepareSword(g,s,point,dir) {
           if (h.rootUntil>g.time) return false
           const from = position(h)
           const end = offset(h,angle(h,e),Math.max(0,distance(h,e)-.88))
-          if (canLand && !canLand(end)) return false
+          if (canLand && !canLand(end,[e])) return false
           if (!moveTo(g,h,end)) Object.assign(h,from)
           if (distance(h,e)>1.8 || !grounded(g,h,e)) {
             Object.assign(h,from)
@@ -111,11 +111,11 @@ export function prepareSword(g,s,point,dir) {
         const from = position(h)
         if (h.rootUntil>g.time) return false
         const stop = clip(g,h,end,true)
-        if (canLand && !canLand(stop)) return false
+        if (canLand && !canLand(stop,along(g,from,stop,1))) return false
         if (!moveTo(g,h,stop)) return false
         effect(g,id,'dash',from,.35,1,h)
         for (const e of along(g,from,h,1)) {
-          if (grounded(g,from,e)) g.hit(e,36,id)
+          if (grounded(g,from,e)) g.hit(e,36,id,angle(from,h))
         }
         mark(g,id,h)
       }
@@ -152,7 +152,7 @@ function twins(g,id,start,from,dir,range) {
       for (const e of along(g,a,b,.68)) {
         if (hits.has(e) || !g.visible(from,e)) continue
         hits.add(e)
-        g.hit(e,17,id)
+        g.hit(e,17,id,angle(a,b))
       }
     })
   }
@@ -183,7 +183,7 @@ function swordArray(g,id,start,center) {
           if (hits.has(e) || !g.visible(center,e)) continue
           hits.add(e)
           e.slowUntil = Math.max(e.slowUntil||0,g.time+1)
-          g.hit(e,16,id)
+          g.hit(e,16,id,angle(a,b))
         }
       }
     })

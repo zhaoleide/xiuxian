@@ -1,17 +1,19 @@
 import {skill} from './skills.mjs'
-import {basic,cast,dodge,remaining} from './spells.mjs'
+import {basic,cast,remaining} from './spells.mjs'
 import {along,angle,offset,position} from './spell-state.mjs'
 import {dist,length,segmentDistance} from './path.mjs'
 import {inHazard} from './monsters.mjs'
 import {speed} from './navigation.mjs'
 
+const meleeReach=2.15
 export function startAuto(g){
   if(g.auto?.active||g.mode==='trial'||g.lesson||g.event||g.hero.hp<=0||g.p.overflow?.length)return false
   const a={active:true,start:g.time,anchor:position(g.hero),reason:'',duration:0,stopAfterRound:false,
     kills:0,levels:0,xp:0,essence:0,potions:0,items:0,materials:0,grades:[0,0,0,0,0,0],
     route:null,lastDeath:-Infinity}
   // 前摇结算早于本帧选路。复查当下的首领与落点，并只接受本次挂机的动作。
-  a.canLand=p=>a.active&&safeLanding(g,p,fieldBosses(g))
+  a.canLand=(p,targets)=>a.active&&safeLanding(g,p,fieldBosses(g))&&
+    targets.some(e=>hostile(g,e)&&dist(p,e)<=meleeReach&&g.straight(g.hero,e))
   g.auto=a
   return true
 }
@@ -91,6 +93,7 @@ function skipBlocked(g,target,seconds){
 }
 function chooseRoute(g){
   const {hero:h,auto:a}=g
+  a.waitingFor=null
   const t=a.route?.target
   if(t&&t!==a.anchor&&t.lastSeenId==null){
     if(!g.enemies.includes(t)||!hostile(g,t))a.route=null
@@ -108,7 +111,14 @@ function chooseRoute(g){
     if(!a.route&&search&&dist(h,search.target)>.05)a.route=search
     if(a.route)a.retryAt=a.blockedAt=0
   }
-  if(!a.route&&g.mode==='field'&&dist(h,a.anchor)>.05)a.route=returnRoute(g)
+  if(!a.route&&g.mode==='field'){
+    // 清营后只等眼前这一批。下一帧依旧先找怪，范围变化或被推
+    // 出圈时也会立刻放弃等待，防止沿原路反复折返。
+    const camp=inside(g,h)&&!g.safe(h)&&g.map.camps.find(c=>!c.boss&&g.p.timers[c.id]>0&&
+      dist(h,c)<=9&&inside(g,c)&&g.visible(h,c))
+    if(camp)a.waitingFor=camp.id
+    else if(dist(h,a.anchor)>.05)a.route=returnRoute(g)
+  }
   const r=a.route
   if(!r)return
   const {target,points}=r
@@ -131,8 +141,9 @@ function advance(g,route,step){
   while(points.length>1&&dist(h,points[0])<.001)points.shift()
   const p=points.length===1&&g.straight(h,target)?target:points[0]
   if(!allowed(g,h,p))return
-  const next=offset(h,angle(h,p),Math.min(step,dist(h,p)))
-  if(!danger(g,next))g.seek(h,p,step)
+  // A telegraph, a slowing web and an ice wall are different things.
+  // Actual obstacles still go through the same swept collision check.
+  g.seek(h,p,step)
   // 以剩余路程判进展。绕墙时直线距离可能暂时增加。
   const left=length(h,points)
   if(left<route.best-.05){
@@ -151,42 +162,26 @@ function advance(g,route,step){
 }
 
 function perform(g,id,p){
-  const ok=id==='dodge'?dodge(g,p):id==='basic'?basic(g,p):cast(g,id,p)
-  if(ok)g.sound?.(id==='dodge'?'dodge':id==='basic'?'swing':id[0]==='t'?'thunder':'qiSlash')
+  const ok=id==='basic'?basic(g,p):cast(g,id,p)
+  if(ok)g.sound?.(id==='basic'?'swing':id[0]==='t'?'thunder':'qiSlash')
   return ok
 }
 
-// 按实际闪避距离查落点，不能借踏风越界，也不能从一道预警滚进另一道。
-function escape(g,step){
-  const h=g.hero
-  const dir=angle(h,g.auto.anchor)
-  const options=[]
-  for(let i=0;i<16;i++){
-    const theta=dir+i*Math.PI/8
-    const end=offset(h,theta,2.96)
-    if(safeLanding(g,end)&&!(h.rootUntil>g.time)&&!remaining(g,'dodge'))return perform(g,'dodge',end)
-    options.push(theta)
+// 技能都在冷却时，向身边的敌人靠拢。用距离差防止两只怪
+// 一前一后跑动时反复换目标。
+function closeTarget(g,route){
+  const {hero:h,auto:a}=g
+  if(a.review>g.time)return route
+  a.review=g.time+.18
+  let nearest,limit=Math.min(9,length(h,route.points)-1.25)
+  for(const e of g.enemies){
+    if(e===route.target||dist(h,e)>=limit||!hostile(g,e)||!g.straight(h,e)||
+      !g.visible(h,e)||!allowed(g,h,e))continue
+    nearest=e
+    limit=dist(h,e)
   }
-  const build=g.p.builds[g.p.school]
-  if(build.slots.includes('t8')&&!remaining(g,'t8')){
-    for(const theta of options){
-      const p=offset(h,theta,4.9)
-      if(safeLanding(g,p)&&perform(g,'t8',p))return true
-    }
-  }
-  if(build.slots.includes('s8')&&!remaining(g,'s8')){
-    const m=(h.marks||[]).filter(m=>m.until>g.time&&dist(h,m)>.05&&g.straight(h,m))
-      .sort((a,b)=>dist(h,a)-dist(h,b))[0]
-    if(m&&safeLanding(g,m)&&perform(g,'s8',m))return true
-  }
-  if(h.rootUntil>g.time)return false
-  for(const r of [.6,1.2,2,3.5,5,8,12]){
-    for(const theta of options){
-      const p=offset(h,theta,r)
-      if(safeLanding(g,p)&&g.seek(h,p,step))return true
-    }
-  }
-  return false
+  if(nearest)a.route=routeTo(g,nearest)||route
+  return a.route
 }
 
 function recall(g,enemies,windup){
@@ -222,7 +217,7 @@ function aim(g,s,targets){
     return
   }
   if(['s2','s4','s5','s7','s10'].includes(id)){
-    const direct=near.filter(e=>g.straight(h,e)&&(id!=='s10'||safeLanding(g,offset(h,angle(h,e),range)))&&
+    const direct=near.filter(e=>g.straight(h,e)&&(id!=='s10'||range-dist(h,e)<=meleeReach&&safeLanding(g,offset(h,angle(h,e),range)))&&
       (id!=='s4'||safeLanding(g,offset(h,angle(h,e),Math.max(0,dist(h,e)-.88)))))
     return (id==='s7'&&direct.find(e=>e.windup))||direct[0]
   }
@@ -258,8 +253,21 @@ function attack(g,route){
     const q=aim(g,s,targets)
     if(q&&perform(g,s.id,q))return true
   }
-  const target=targets.find(e=>dist(h,e)<=2.15&&g.straight(h,e))
+  const target=targets.find(e=>dist(h,e)<=meleeReach&&g.straight(h,e))
   return !!target&&perform(g,'basic',target)
+}
+
+function shouldGuard(g){
+  const h=g.hero
+  if(h.shieldUntil>g.time&&h.shield>0)return false
+  if(h.rootUntil>g.time&&danger(g,h))return true
+  if(h.hp<h.maxHp*.65&&g.enemies.some(e=>e.aggro&&e.hp>0))return true
+  // 多只怪同时起手时，等第一轮伤害结算后再开盾可能已经来不及。
+  let aimed=0
+  for(const z of g.hazards){
+    if(z.monster&&z.warning&&z.until>g.time&&inHazard(z,h)&&++aimed>=3)return true
+  }
+  return false
 }
 
 export function tickAuto(g,dt){
@@ -287,15 +295,15 @@ export function tickAuto(g,dt){
   if(h.hp*100<h.maxHp*(p.config.threshold??45)&&p.potions&&!(h.drinkUntil>g.time))g.drink()
   if(h.freezeUntil>g.time||h.busyUntil>g.time)return
   const step=dt*speed*(h.slowUntil>g.time?.5:1)
-  const threatened=danger(g,h)
-  if(threatened&&escape(g,step))return
-  if((threatened||h.hp<h.maxHp*.65&&g.enemies.some(e=>e.aggro&&e.hp>0))&&
-    !(h.shieldUntil>g.time&&h.shield>0)&&perform(g,p.school==='sword'?'s3':'t3',h))return
+  // Leave rolls and teleport skills to the player. Guard in place under
+  // pressure instead of giving up a strike each time a wolf winds up.
+  const shield=p.school==='sword'?'s3':'t3'
+  if(!remaining(g,shield)&&shouldGuard(g)&&perform(g,shield,h))return
   const route=chooseRoute(g)
   if(!route)return
   if(route.target!==a.anchor&&route.target.lastSeenId==null&&!g.safe(h)&&attack(g,route)){
     route.progress=g.time
     return
   }
-  advance(g,route,step)
+  advance(g,closeTarget(g,route),step)
 }

@@ -1,7 +1,8 @@
 // 冷却用世界时间，跨场景和换派都保留。只清理招式产生的瞬态。
 export function clearSpells(g) {
+  g.impactVoice=null
   Object.assign(g.hero, {
-    marks:[],pendingSpells:[],castLight:null,action:null,actionId:null,actionStart:0,actionEnd:0,busyUntil:0,
+    marks:[],pendingSpells:[],castLight:null,contact:null,action:null,actionId:null,actionStart:0,actionEnd:0,busyUntil:0,
     shield:0,shieldUntil:0,blockArrow:false,slowImmuneUntil:0,invulnerableUntil:0,
     invulnerableFrom:0,riposteUntil:0,echoReady:false,comboUntil:0,roll:null
   })

@@ -127,7 +127,8 @@ export function updateStats(g){
   const {p,hero}=g
   p.builds[p.school].art=p.cultivation.art
   const {maxHp,power,crit,recall,guard}=stats(p)
-  g.stats={power:power+(p.level-1)*.01,crit,recall,guard}
+  // 山河篇的基础暴击从共用的 3.5% 提至 10%，境界、心法和武器照常叠加。
+  g.stats={power:power+(p.level-1)*.01,crit:crit+.065,recall,guard}
   hero.maxHp=maxHp+p.level-1
   hero.hp=Math.min(hero.hp,hero.maxHp)
 }

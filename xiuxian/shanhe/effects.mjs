@@ -1,8 +1,8 @@
 import {project,TY} from './scenery.mjs'
 import {clamp,dist} from './path.mjs'
-import {tau,sat,jade,gold,violet,blue,impact,shards,crescent} from './spell-light.mjs'
+import {tau,sat,out,jade,gold,violet,blue,impact,shards,crescent,ribbon} from './spell-light.mjs'
 import {swordGround,swordCharge,swordEffect,swordMarks,swordShield,twinFlight} from './sword-light.mjs'
-import {stormGround,stormCharge,stormEffect,stormShield,dragonFlight} from './thunder-light.mjs'
+import {arc,stormGround,stormCharge,stormEffect,stormShield,dragonFlight} from './thunder-light.mjs'
 import {shoals} from './tide.mjs'
 const cool='#72f7e1',hot='#ffe3a3'
 export function ellipse(c,x,y,r){
@@ -156,16 +156,54 @@ export function onGround(c,cam,g){
 }
 
 const ember={deep:'#67201b',mid:'#ef4123',edge:'#ff8544',light:'#ffddb0'}
+const force=f=>f.crit?3:f.weight??(f.source==='basic'?0:1)
+// The school leaves a short-lived mark even when the central flash turns
+// gold. Project the actual blow into the same plane as the victim's recoil.
+function contact(c,x,y,u,f,age,seed,compact){
+  const strength=force(f),heavy=strength>=2
+  const t=age/(.2+strength*.043)
+  if(t>=1)return
+  const pal=f.source==='basic'?gold:f.source?.[0]==='t'?violet:jade
+  const dir=f.dir??0,a=Math.atan2(Math.sin(dir)*TY,Math.cos(dir))
+  const r=u*(.8+strength*.18)*(compact&&!f.crit?.68:1)
+  const cy=y-.83*u,spread=out(t*1.48)
+  c.save()
+  c.globalAlpha*=sat((1-t)*1.55)
+  if(heavy){
+    const sweep=pal===violet?4.85:2.9
+    crescent(c,x,y,r*(.22+.95*out(t)),dir-sweep*.5,sweep,r*.066*(1-t),pal)
+  }
+  if(t<.8&&strength>0){
+    if(pal===violet){
+      const n=compact&&!heavy?1:heavy?4:2
+      for(let i=0;i<n;i++){
+        const angle=a+i*tau/n+.42*Math.sin(seed+i*2.4+t*7)
+        const reach=r*(.25+.88*spread)*(i%2?.72:1)
+        arc(c,x,cy,x+Math.cos(angle)*reach,cy+Math.sin(angle)*reach*.83,
+          r*.056*(1-t),seed+i*3+Math.floor(age*25),i%2?blue:violet,compact?0:1)
+      }
+    }else{
+      c.save()
+      c.translate(x,cy)
+      c.rotate(a-.41+.23*t)
+      const speed=r*spread
+      const cut=[{x:-r*.9+.65*speed,y:r*.13},{x:speed*.35,y:0,w:1},
+        {x:r*.25+speed*1.08,y:-r*.08,w:0}]
+      ribbon(c,cut,r*.093*(1-t),pal.mid)
+      ribbon(c,cut,r*.049*(1-t),pal.light)
+      c.restore()
+    }
+    shards(c,x,cy,r*1.58,t,pal,compact?3:heavy?10:6,seed+23,a,1.65,.19)
+  }
+  c.restore()
+  impact(c,x,cy,r,t,f.crit?gold:pal,seed,heavy,compact)
+}
 function feedback(c,cam,f,age,compact){
   const u=cam.u,{x,y}=project(cam,f),t=sat(age/f.duration)
   const seed=f.x*3.7+f.y*3.6
   switch(f.kind){
-    case 'hit':
-    case 'hurt':{
-      const pal=f.kind==='hurt'?ember:f.crit||f.source==='basic'?gold:f.source?.[0]==='t'?violet:jade
-      impact(c,x,y-.83*u,u,age/(f.crit?.32:.24),pal,seed,f.crit,compact)
-      break
-    }
+    case 'hit':return contact(c,x,y,u,f,age,seed,compact)
+    case 'hurt':return impact(c,x,y-.83*u,u,age/.24,ember,seed,false,compact)
     case 'death':return shards(c,x,y-.69*u,u*1.46,t,gold,compact?6:15,seed,-Math.PI/2,4.73,.67)
     case 'spark':return shards(c,x,y-.83*u,u*f.radius*1.91,t,f.id==='s3'?gold:blue,compact?4:9,seed)
     case 'ring': // The trial ward has no player school.
@@ -214,7 +252,7 @@ export function inAir(c,cam,g,revealHero){
       if(slot===undefined){
         hitSlots.set(key,sparks.length)
         sparks.push(f)
-      }else if(f.crit&&!sparks[slot].crit)sparks[slot]=f
+      }else if(force(f)>force(sparks[slot]))sparks[slot]=f
     }else if(!f.school||f.kind==='spark')sparks.push(f)
     else if(f.school==='sword'||f.id==='basic'||f.id==='dodge')swordEffect(c,cam,f,age)
     else {

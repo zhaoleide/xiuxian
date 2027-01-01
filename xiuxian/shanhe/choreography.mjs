@@ -93,6 +93,13 @@ const strikes={Slash1:'cut',Slash2:'return',Slash3:'cleave'}
 const cutForms=new Set(['cut','return','cleave','thrust','hammer'])
 function gesture(a,time){
   if(!a.action||time<a.actionStart||time>=a.actionEnd)return null
+  // 命中时短暂压住出招的手，收势仍在原动作结束前完成。脚步、
+  // 飘带、镜头和战斗时钟都继续走，挥空和后续法阵脉冲没有停顿。
+  if(a.contact&&time>=a.contact.start){
+    const {start,weight}=a.contact,rest=a.actionEnd-start
+    const hold=Math.min(rest*.46,[.03,.045,.062,.076][weight])
+    time=start+Math.max(0,time-start-hold)*rest/(rest-hold)
+  }
   const age=time-a.actionStart,len=a.actionEnd-a.actionStart
   if(a.action==='Dodge')return {dodge:sin(PI*age/len)**1.55}
   const family=families[a.actionId]||strikes[a.action]||'palm'

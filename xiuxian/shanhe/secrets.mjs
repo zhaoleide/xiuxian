@@ -66,12 +66,11 @@ function batch(g){
     if(nest)kind='vine'
     if(guardian||elite)kind=pool[guardian?7:6]
     const p=nest?{x:24,y:17}:arrival(id,s.wave,i,g.rng)
-    // At the south entrance of the tower a corridor ends at the spring.
-    // Give the player room to react to the very first group.
-    const entry=s.wave===1&&s.sent<6&&dist(g.hero,p)<5
-      ? nearest(g.map,{x:p.x+(i%4<2?-5.5:5.5),y:p.y},7,q=>dist(g.hero,q)>=5)
-      : p
-    const e=spawn(g,kind,entry||p,s.level,{guardian,nest})
+    // 快速清完前一批时，角色可能还站在下一批的出生点。
+    const margin=s.wave===1&&s.sent<6?5:2.2
+    const entry=nearest(g.map,p,9,q=>dist(g.hero,q)>=margin)
+    if(!entry)break
+    const e=spawn(g,kind,entry,s.level,{guardian,nest})
     if(!e)break
     if(nest)Object.assign(e,{name:'母巢',stunUntil:Infinity,scale:1.35,aggro:true})
     const hp=[.62,.88,1.12][s.difficulty]*(guardian?.58:nest?1.6:1)
@@ -79,8 +78,7 @@ function batch(g){
     e.damage=Math.max(1,Math.round(e.damage*[.48,.75,1][s.difficulty]))
     s.left--;s.sent++
   }
-  const pace=id==='gu'?1.14:id==='chao'?.45:.42
-  s.batchAt=g.time+Math.max(1.6,Math.min(10.8,pace*size)/(1+s.difficulty*.4))
+  s.batchAt=g.time+[2.3,1.8,1.4][s.difficulty]
 }
 function environment(g){
   const {secret:s,hero:h}=g
@@ -120,7 +118,7 @@ export function stopIfRoundEnded(g){
 function complete(g){
   const s=g.secret
   s.completed=s.wave
-  s.delay=g.time+(s.wave===10?5:1.65)
+  s.delay=g.time+(s.wave===10?5:.55)
   s.surge=null
   g.hazards=[]
   g.p.potions=Math.min(3,g.p.potions+1)
@@ -142,7 +140,7 @@ export function advanceSecret(g,dt){
     }else nextWave(g,s.wave+1)
     return
   }
-  if(s.left&&g.time>=s.batchAt)batch(g)
+  if(s.left&&(!g.enemies.length||g.time>=s.batchAt))batch(g)
   if(!s.left&&!g.enemies.length)complete(g)
   else environment(g)
 }

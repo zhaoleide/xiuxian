@@ -1,5 +1,5 @@
 import {sound} from '../src/audio.mjs'
-import {$} from './format.mjs'
+import {$,hudScale} from './format.mjs'
 import {createGame,toSave,step,onlineMode} from './game.mjs'
 import {createRenderer} from './renderer.mjs'
 import {createHUD} from './hud.mjs'
@@ -12,7 +12,7 @@ const client={loading:true,locked:false}
 let log,game,render,ui,input,epoch,nextSave=0,away=false,ended=false,frame
 let releasing
 function resize(){
-  const fit=Math.max(.38,Math.min(1.45,innerWidth/1200,innerHeight/690))
+  const fit=hudScale(innerWidth,innerHeight)
   document.documentElement.style.setProperty('--hudScale',fit)
   if(game&&render&&!client.loading){
     render.draw(game)

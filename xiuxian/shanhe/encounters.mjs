@@ -22,6 +22,9 @@ export function reinforce(g,owner,kind,point){
     event:owner.event,guardian:owner.guardian,trial:owner.trial})
 }
 const part=(c,i)=>c.id+'-'+i
+const memberDelay=20
+const packDelay=6
+const spread=3
 function formation(g,c,i){
   const group=localKinds(g.region)
   if(c.boss)return group[7]
@@ -63,6 +66,9 @@ export function loadCamps(g){
   // Prioritise the closest camps. Active pursuers have their own leash.
   let free=40-g.enemies.filter(e=>!e.camp&&e.hp>0&&dist(e,hero)<55).length
   for(const c of close){
+    // 旧行记可能仍有 45 秒整营或 180 秒单只的计时。只缩短附近
+    // 营地的旧等待，不改首领、奇遇，也不把剩余时间重新计满。
+    if(!c.boss&&p.timers[c.id]>packDelay+spread)p.timers[c.id]=packDelay+spread
     if(p.timers[c.id]||g.region==='he'&&c.boss&&!p.chapter.qi)continue
     if(c.count<=free){kept.add(c.id);free-=c.count}
   }
@@ -71,7 +77,9 @@ export function loadCamps(g){
     if(!kept.has(c.id))continue
     const living=new Set(g.enemies.filter(e=>e.camp===c.id).map(e=>e.index))
     for(let i=0;i<c.count&&g.enemies.length<40;i++){
-      if(living.has(i)||p.timers[part(c,i)])continue
+      const key=part(c,i)
+      if(!c.boss&&p.timers[key]>memberDelay)p.timers[key]=memberDelay
+      if(living.has(i)||p.timers[key])continue
       const point=campPoint(g,c,i)
       if(!point)continue
       const e=spawn(g,formation(g,c,i),point,c.level,{camp:c.id,index:i,story:c.story,dense:c.dense})
@@ -90,10 +98,10 @@ export function recordKill(g,e){
   if(c){
     const timers=g.p.timers,key=part(c,e.index)
     if(timers[c.id]||timers[key])return false
-    timers[key]=180
+    timers[key]=memberDelay
     for(let i=0;i<c.count;i++)if(!timers[part(c,i)])return true
     for(let i=0;i<c.count;i++)delete timers[part(c,i)]
-    timers[c.id]=c.boss?600:25+Math.floor(g.rng()*21)
+    timers[c.id]=c.boss?600:packDelay+Math.floor(g.rng()*(spread+1))
     e.lastInCamp=true
   }
   return true

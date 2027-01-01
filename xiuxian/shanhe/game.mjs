@@ -7,7 +7,7 @@ import {nearest,offset} from './spell-state.mjs'
 import {dist} from './path.mjs'
 import {walkTo,tickWalk,wireMovement,manualStep,speed} from './navigation.mjs'
 import {advanceTimers,reinforce,loadCamps} from './encounters.mjs'
-import {strike,hurt,drink,spread} from './fighting.mjs'
+import {strike,hurt,drink,spread,playContact} from './fighting.mjs'
 import {give} from './rewards.mjs'
 import {advanceSecret} from './secrets.mjs'
 import {tickTrial} from './trials.mjs'
@@ -34,7 +34,7 @@ export function createGame(p=newProfile(),random=Math.random){
     g.messages.push({text,kind,at:g.time})
   }
   g.save=()=>{toSave(g);g.requestSave=true}
-  g.hit=(e,value,source)=>strike(g,e,value,source)
+  g.hit=(e,value,source,dir)=>strike(g,e,value,source,dir)
   g.hurt=(value,source)=>hurt(g,value,source)
   g.drink=()=>drink(g)
   g.retreat=()=>retreat(g)
@@ -165,6 +165,7 @@ function tick(g,dt){
     g.scan=g.time+.24
   }
   tickSpells(g,dt)
+  playContact(g)
   // 群攻的全部掉落入账后才停挂，避免漏记同一招的后续击杀。
   if(g.auto?.active&&g.p.overflow.length)g.stop('行囊已满 · 战利品已暂存')
   else if(g.auto?.active)tickAuto(g,dt)

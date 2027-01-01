@@ -151,6 +151,35 @@ class Controls(unittest.TestCase):
         p.click('[data-action=manual]')
         self.assertTrue(p.evaluate('!g.paused&&!g.walk&&!g.auto.active'))
 
+    def test_battle_refill_and_manual_space(self):
+        p=self.page
+        self.hunt()
+        # Run the normal fixed-step simulation until the first cleared camp.
+        count=p.evaluate("""async()=>{
+          const {step}=await import('./game.mjs')
+          for(let i=0;i<30*90;i++){
+            step(g,1/30)
+            if(g.hero.roll||g.hero.action==='Dodge')throw Error('自动闪避')
+            if(g.auto.waitingFor&&g.p.timers[g.auto.waitingFor]>4&&
+               !(g.hero.busyUntil>g.time||g.hero.rootUntil>g.time)){
+              c.render.draw(g)
+              c.update()
+              shanhe.clock.reset(performance.now())
+              return g.auto.kills
+            }
+          }
+          return 0
+        }""")
+        self.assertGreater(count,0)
+        self.assertIn('秒后补怪',p.locator('#autoReport').inner_text())
+        self.assertTrue(p.evaluate('g.auto.active&&!g.hero.cooldowns.dodge'))
+        p.mouse.move(755,379)
+        self.press('Space')
+        self.assertTrue(p.evaluate("!g.auto.active&&g.auto.reason==='手动接管'&&g.hero.cooldowns.dodge>0"))
+        p.evaluate('run(12)')
+        self.assertTrue(p.evaluate('g.enemies.some(e=>e.camp===g.auto.waitingFor)'))
+        self.assertEqual(p.evaluate('g.auto.kills'),count)
+
     def test_end_round_during_rest(self):
         for panel in (False,True):
             with self.subTest(strategy=panel):

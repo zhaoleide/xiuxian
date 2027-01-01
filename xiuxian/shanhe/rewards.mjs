@@ -27,7 +27,7 @@ export function give(g,item,protectedItem=false){
 }
 // Normalise experience against travel, respawns and the density of each
 // landscape. A kill always uses the same table for both schools.
-const rates={he:.48,sha:.565,ze:.57,xue:.5,hai:.48}
+const rates={he:.5,sha:1.25,ze:.98,xue:1.18,hai:1.06}
 export function grant(g,e){
   if(!recordKill(g,e)||e.event||e.trial||g.mode==='trial')return
   const {p}=g

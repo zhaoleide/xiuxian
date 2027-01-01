@@ -35,6 +35,18 @@ export function sound(kind,x=0){
     case 'dodge':pulse(1150,95,.33,.31);break
     case 'evade':pulse(720,3800,.28,.19);pulse(1650,1840,.35,.05,'sine');break
     case 'hit':pulse(270,45,.24,.28,'sine');pulse(4900,260,.23,.53);break
+    case 'edgeHit':
+      pulse(380,72,.26,.24,'triangle');pulse(7200,970,.16,.63)
+      pulse(3330,2170,.29,.067,'sine',.008)
+      break
+    case 'boltHit':
+      pulse(8200,1220,.11,.61);pulse(4800,490,.16,.45,'noise',.053)
+      pulse(177,42,.38,.24,'sine',.017);pulse(720,120,.41,.33,'noise',.021)
+      break
+    case 'finisher':
+      pulse(254,41,.37,.31,'sine');pulse(3480,150,.26,.57)
+      pulse(1590,840,.31,.067,'triangle',.032)
+      break
     case 'hurt':pulse(170,39,.32,.31,'triangle');pulse(1500,95,.32,.47);break
     case 'critical':
       pulse(320,40,.29,.36,'sine');pulse(6100,390,.32,.56)
