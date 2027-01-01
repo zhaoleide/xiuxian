@@ -1,0 +1,24 @@
+"""Short-lived local HTTP and fresh browser for game checks. No remote resources."""
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+@contextmanager
+def surface(root=None):
+    path=Path(root) if root else Path(__file__).resolve().parents[2]
+    server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(path)))
+    Thread(target=server.serve_forever,daemon=True).start()
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--enable-unsafe-swiftshader'])
+        try:
+            yield browser,'http://127.0.0.1:%d/shanhe/'%server.server_port
+        finally:
+            browser.close()
+            server.shutdown()
