@@ -20,7 +20,7 @@ export function unproject(c,p){
   for(const r of [...c.m.ramps,...c.m.bridges]){
     if(Math.abs(x-r.x)>Math.max(11,r.w/2||0))continue
     const height=elevation(c.m,{x,y:r.y})
-    const q={x,y:y+height*VY/TY}
+    const q={x,y:Math.round((y+height*VY/TY)*1e8)/1e8}
     if(height>0&&elevation(c.m,q)===height)return q
   }
   return {x,y}
@@ -28,7 +28,7 @@ export function unproject(c,p){
 export const trees=new Set(['willow','broadleaf','bamboo','pine','blossom','fir','maple','ginkgo','palm'])
 function canopy(m,p,roll){
   const kind=zoneAt(m,p)?.biome
-  if(m.region==='sha')return roll<.45?'palm':'redCliff'
+  if(m.region==='sha')return roll<.57?'palm':'bush'
   if(m.region==='xue')return roll<.83?'fir':'pine'
   if(m.region==='hai')return roll<.61?'palm':'broadleaf'
   if(m.region==='ze')return roll<.42?'willow':'broadleaf'
@@ -69,7 +69,7 @@ export function decorations(m,ix,iy){
       if(d<1.5||camps.some(a=>dist(a,p)<7)||m.settlements.some(a=>dist(a,p)<a.r*.9)||
         props.some(a=>dist(a,p)<a.w*.6+2)||out.some(a=>a.w>3&&dist(a,p)<2.8))continue
       const type=canopy(m,p,random())
-      out.push({type,x,y,w:3.5+random()*3.9,flip:random()<.48})
+      out.push({type,x,y,w:type==='bush'?1+random():3.5+random()*3.9,flip:random()<.48})
     }else{
       if(m.settlements.some(a=>dist(a,p)<a.r*.65))continue
       const type=water?'reeds':m.region==='xue'?(random()<.13?'crystal':'stones'):

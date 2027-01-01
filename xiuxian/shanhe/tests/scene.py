@@ -1,7 +1,7 @@
 """Render samples directly from production map, camera, sprite and pose data."""
 from pathlib import Path
 import sys
-from surface import surface
+from surface import surface,blank
 samples=sys.argv[1:] or ['he:village','he:gu','he:southGate','he:parapet','he:stoneBridge','gu:spring','sha:post-sha','xue:post-xue','hai:post-hai','ze:post-ze']
 out=Path('/workspace/scratch/shanhe')
 out.mkdir(exist_ok=True,parents=True)
@@ -9,7 +9,7 @@ with surface() as (browser,url):
     page=browser.new_page(viewport={'width':1280,'height':720})
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
-    page.goto(url)
+    blank(page,url)
     page.evaluate("""async()=>{
       document.body.innerHTML='<canvas id="game" width="1280" height="720"></canvas>'
       document.body.style='margin:0;background:black;overflow:hidden'

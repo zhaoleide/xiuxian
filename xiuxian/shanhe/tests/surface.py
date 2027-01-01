@@ -22,3 +22,8 @@ def surface(root=None):
         finally:
             browser.close()
             server.shutdown()
+
+def blank(page,url):
+    page.route(url+'sample.html',lambda route:route.fulfill(
+        content_type='text/html',body='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body></body></html>'))
+    page.goto(url+'sample.html')

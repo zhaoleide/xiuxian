@@ -70,3 +70,16 @@ test('4K 最远缩放下地块缓存包含相邻预取区，第二帧不分配�
     globalThis.DOMMatrix=matrix
   }
 })
+
+test('石桥与马道北线的半格边缘可精确拾取',()=>{
+  const m=region('he')
+  for(const p of [{x:215,y:432},{x:320,y:322.5}]){
+    const c=camera(m,p,1536,864)
+    assert.ok(dist(unproject(c,project(c,p)),p)<.001)
+  }
+})
+test('戈壁可通行的景物不会复用实体石崖',()=>{
+  const m=region('sha')
+  for(let i=0;i<12;i++)
+    assert.ok(!decorations(m,i,i).some(p=>p.type==='redCliff'))
+})

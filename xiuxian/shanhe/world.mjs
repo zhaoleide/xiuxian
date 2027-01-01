@@ -79,7 +79,7 @@ function walls(m){
 export function elevation(m,p){
   for(const {x,y,s} of m.ramps){
     const d=(x-p.x)*s
-    if(d>=0&&d<=11&&Math.abs(y-p.y)<2.5)return 4*clamp((11-d)/9,0,1)
+    if(d>=0&&d<=11&&p.y>=y-2.5&&p.y<y+2.5)return 4*clamp((11-d)/9,0,1)
   }
   for(const c of m.cities){
     const dx=Math.abs(p.x-c.x),dy=Math.abs(p.y-c.y)

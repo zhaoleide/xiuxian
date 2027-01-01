@@ -49,10 +49,10 @@ function obj(ctx,s,c,art,hero,t){
   }
   ctx.globalAlpha=1
 }
-export async function createRenderer(canvas,progress=()=>{}){
+export async function createRenderer(canvas,progress=()=>{},initial='he'){
   const ctx=canvas.getContext('2d',{alpha:false})
   const art=await loadArt(v=>progress(v*.6))
-  const characters=await loadCharacters(v=>progress(.6+.4*v))
+  const characters=await loadCharacters(v=>progress(.6+.4*v),initial)
   const ground=landscape(art)
   let cam,zoom=1
   function draw(g){
@@ -81,6 +81,6 @@ export async function createRenderer(canvas,progress=()=>{}){
     ctx.fillStyle=shade;ctx.fillRect(0,0,w,h)
     return c
   }
-  return {draw,get cam(){return cam},setZoom(n){zoom=Math.max(.65,Math.min(1.5,n))},
+  return {draw,ensure:characters.ensure,get cam(){return cam},setZoom(n){zoom=Math.max(.65,Math.min(1.5,n))},
     screen:p=>project(cam,p),pick:p=>unproject(cam,p)}
 }
