@@ -1,0 +1,50 @@
+name: Publish the game from main
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - '!docs/superpowers/**'
+      - '.github/workflows/pages.yml'
+
+# While Pages still uses its legacy branch, copy only the committed website.
+# Once Pages serves main /docs, GitHub handles publication without this step.
+permissions:
+  contents: write
+  pages: write
+concurrency: publish-game
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Publish the main snapshot if a separate hosting branch is configured
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/pages"
+          source=$(gh api "$api" --jq '.source.branch + ":" + .source.path')
+          case "$source" in
+            main:/docs) echo "Pages already publishes main /docs directly."; exit 0 ;;
+            gh-pages:/) ;;
+            *) echo "Unexpected Pages source: $source"; exit 1 ;;
+          esac
+
+          git fetch --no-tags --depth=1 origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages +refs/heads/main:refs/remotes/origin/main
+          if ! git diff --quiet HEAD origin/main -- docs ":!docs/superpowers"; then
+            echo 'A newer main commit has superseded this job.'
+            exit 0
+          fi
+          files=(.nojekyll assets game.js index.html style.css shanhe tingleidu tingleidu-v2)
+          for file in "${files[@]}"; do git cat-file -e "HEAD:docs/$file"; done
+          tree=$(git ls-tree -z HEAD:docs -- "${files[@]}" | git mktree -z)
+          if [[ "$tree" != "$(git rev-parse 'origin/gh-pages^{tree}')" ]]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            snapshot=$(git commit-tree "$tree" -p origin/gh-pages -m "deploy: main@$GITHUB_SHA")
+            git push origin "$snapshot:refs/heads/gh-pages"
+          fi
+          # Pushes made with GITHUB_TOKEN do not trigger a legacy Pages build.
+          gh api --method POST "$api/builds" --silent
