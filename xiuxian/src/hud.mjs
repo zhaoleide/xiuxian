@@ -14,6 +14,7 @@ export function initHud(onAction){
   <section id="objective"><div><span id="zone"></span><i>問<br>道</i></div>
   <button id="hint" data-act="guide"></button></section>
   <div id="enemy"><strong>雷角兽</strong><div class="bar"><div></div></div></div>
+  <div id="save-warning" role="alert"></div>
   <div id="notice" role="status"></div>
   <nav id="tools"><button data-act="bag" title="行囊 I">囊</button><button data-act="help" title="玩法与操作 H">？</button><button data-act="pause" title="暂停 Esc">Ⅱ</button></nav>
   <section id="hotbar">${skills.map(([char,key,name,desc],i)=>`<button data-act="skill${i}" aria-label="${name}" title="${name} · ${desc}"><b>${key}</b><em></em></button>`).join('')}</section>
@@ -36,6 +37,9 @@ export function help(){
   panel('行走江湖',`<p>左键点地寻路，或用 <b>W A S D</b> 移动。点击人物、路标和物品即可走近互动。<b>F</b> 走向最近的目标。</p>
   <p>点击右上角金色线索可寻路。按 <b>I</b> 查看装备，<b>Esc</b> 暂停。</p>
   ${skills.map(([,k,n,d])=>`<p><b>${k} · ${n}</b>　${d}</p>`).join('')}`,[['close','继续行路']])
+}
+export function saveWarning(message){
+  $('save-warning').textContent=message
 }
 let expiry=0
 export function notify(s,duration=2600){

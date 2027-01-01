@@ -41,6 +41,7 @@ button:focus-visible{outline:2px solid #ffe3a0;outline-offset:4px}
 #tip:empty{display:none}
 #notice{bottom:auto;top:17vh;font-size:clamp(15px,2.4vh,25px);color:#ffde92;opacity:0;transition:opacity .25s}
 #notice.visible{opacity:1}
+#save-warning:not(:empty){position:fixed;top:29vh;left:50%;transform:translateX(-50%);width:max-content;max-width:85vw;padding:6px 14px;background:#441812ed;color:#ffe2ba;text-align:center;pointer-events:none}
 #panel{background:radial-gradient(ellipse at top,#233633,#0a1517 90%);color:#ffefcf;border:1px solid #b4915e;outline:1px solid #91784f;outline-offset:-7px;width:min(490px,92vw);padding:30px 36px;max-height:91vh;text-align:center;box-shadow:0 16px 60px #0009}
 #panel::backdrop{background:#020a0b7a;backdrop-filter:blur(2px)}
 #panel small,#panel b{color:var(--gold)}

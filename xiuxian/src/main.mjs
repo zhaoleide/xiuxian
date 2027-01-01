@@ -6,7 +6,7 @@ import {point,move,angle,distance} from './nav.mjs'
 import {populate,objective} from './locations.mjs'
 import {stepCombat} from './combat.mjs'
 import {controls} from './input.mjs'
-import {hud,initHud,panel,closePanel,help,notify} from './hud.mjs'
+import {hud,initHud,panel,closePanel,help,notify,saveWarning} from './hud.mjs'
 import {overlay} from './effects.mjs'
 import {sound,unlock,toggleMute} from './audio.mjs'
 import {bag,engaged} from './bag.mjs'
@@ -27,8 +27,8 @@ const w={hero,enemies:[],npcs:[],places:[],timeMs:0,paused:false,path:[],fx:[],
   marks:[],waves:[],recallCd:0,training:false}
 let view,input,last,bank=0,footAt=0,hammerAt=1100
 function persist(){
-  try{save(w,localStorage)}
-  catch(err){notify(err.message,6000)}
+  try{save(w,localStorage);saveWarning('')}
+  catch(err){saveWarning(err.message)}
 }
 function pause(){
   input.reset();w.paused=true
@@ -40,6 +40,8 @@ function modal(title,copy,buttons,tag){
   pause();panel(title,copy,buttons,tag)
 }
 async function enter(zone,at=maps[zone][1]){
+  // Initial hydration must leave the original save untouched, even if unreadable.
+  const travelling=Boolean(w.zone)
   w.loading=true;loading.hidden=false;input.reset()
   await view.load(zone)
   w.zone=zone;w.mesh=terrain(zone);w.path=[];w.fx=[];w.click=null
@@ -48,6 +50,10 @@ async function enter(zone,at=maps[zone][1]){
   Object.assign(hero,{pos:position(zone,at??maps[zone][1]),moving:false,action:null,hitStop:0,dodgeCd:0})
   hero.prev=hero.pos
   populate(w)
+  if(travelling&&(zone==='village'||zone==='forge')){
+    w.checkpoint=zone
+    persist()
+  }
   paint(1);loading.hidden=true;w.loading=false
 }
 function walk(dt,dir){
