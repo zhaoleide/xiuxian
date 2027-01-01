@@ -326,6 +326,68 @@ test('冰墙挡住已追击的野怪后立刻改追可见目标，秘境仍能�
   }
 })
 
+function riverBend(){
+  const g=arena('sword',3)
+  rect(g.map,70,64,1,18,WATER)
+  rect(g.map,71,56,1,4)
+  const wolf=enemy(g,20)
+  assert.ok(g.visible(g.hero,wolf)&&!g.straight(g.hero,wolf)&&g.path(g.hero,wolf))
+  startAuto(g)
+  while(g.time<3&&g.visible(g.hero,wolf))run(g,1/30)
+  assert.ok(!g.visible(g.hero,wolf))
+  return {g,wolf}
+}
+
+test('绕水时短暂丢失视线，沿已知路线继续走，恢复视线后清怪',()=>{
+  const {g,wolf}=riverBend()
+  run(g,10)
+  assert.equal(wolf.hp,0)
+  assert.equal(g.auto.kills,1)
+})
+
+test('绕水时敌人悄然转向，只走到最后看见的位置，不跟随墙后目标',()=>{
+  const {g,wolf}=riverBend()
+  const seen={x:wolf.x,y:wolf.y}
+  rect(g.map,80,65,20,1)
+  wolf.y=70
+  run(g,5.2)
+  assert.ok(dist(g.hero,seen)<1)
+  assert.ok(!g.visible(g.hero,wolf))
+  assert.equal(wolf.hp,wolf.maxHp)
+  assert.equal(g.hero.cooldowns.s0,undefined)
+  run(g,8)
+  assert.ok(dist(g.hero,g.auto.anchor)<.1)
+})
+
+test('绕水途中丢失视线后，优先改追新出现的可见目标',()=>{
+  const {g,wolf}=riverBend()
+  run(g,.5)
+  const visible=enemy(g,0,-12)
+  assert.ok(g.visible(g.hero,visible))
+  run(g,1.8)
+  assert.ok(visible.hp<visible.maxHp)
+  assert.equal(wolf.hp,wolf.maxHp)
+})
+
+test('绕水途中丢失视线再卡住，重算后仍失败则暂时跳过原目标',()=>{
+  const {g,wolf}=riverBend()
+  const move=g.move,path=g.path
+  let replanned=false
+  g.move=(a,dx,dy)=>dx<=0&&move(a,dx,dy)
+  g.path=(a,b,...args)=>{
+    if(g.time>4.5&&g.time<5.5&&b.x===80&&b.y===60)replanned=true
+    return path(a,b,...args)
+  }
+  run(g,6.3)
+  assert.ok(replanned)
+  g.move=move
+  run(g,3)
+  assert.ok(dist(g.hero,g.auto.anchor)<.1)
+  assert.equal(wolf.hp,wolf.maxHp)
+  run(g,16)
+  assert.equal(wolf.hp,0)
+})
+
 test('安全区内不会空耗技能，走出边界后再打',()=>{
   const g=arena()
   g.map.settlements.push({x:60,y:60,r:3})

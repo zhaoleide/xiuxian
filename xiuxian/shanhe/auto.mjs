@@ -85,17 +85,30 @@ function returnRoute(g){
   if(g.time-a.blockedAt>=6)g.stop('归路受阻 · 无法返回挂机点')
   else a.retryAt=g.time+3
 }
+function skipBlocked(g,target,seconds){
+  const e=target.lastSeenId==null?target:g.enemies.find(e=>e.id===target.lastSeenId)
+  if(e)g.auto.skipped.set(e,g.time+seconds)
+}
 function chooseRoute(g){
   const {hero:h,auto:a}=g
   const t=a.route?.target
-  if(t&&t!==a.anchor&&(!g.enemies.includes(t)||!trackable(g,t)))a.route=null
+  if(t&&t!==a.anchor&&t.lastSeenId==null){
+    if(!g.enemies.includes(t)||!hostile(g,t))a.route=null
+    else if(g.mode==='field'&&!g.visible(h,t)){
+      // 绕河时可能短暂看不到对岸。放弃活目标，只记住上次可见时
+      // 验证过的路线终点。原怪物编号只用于卡路后暂时跳过。
+      a.route.target={...position(a.route.points.at(-1)),lastSeenId:t.id}
+    }
+  }
   if(t===a.anchor&&dist(h,t)<.05)a.route=null
   if(!inside(g,h)&&t!==a.anchor)a.route=null
-  if(!a.route){
-    if(inside(g,h))a.route=nearestRoute(g)
+  if(inside(g,h)&&(!a.route||a.route.target.lastSeenId!=null)){
+    const search=a.route
+    a.route=nearestRoute(g)
+    if(!a.route&&search&&dist(h,search.target)>.05)a.route=search
     if(a.route)a.retryAt=a.blockedAt=0
-    if(!a.route&&g.mode==='field'&&dist(h,a.anchor)>.05)a.route=returnRoute(g)
   }
+  if(!a.route&&g.mode==='field'&&dist(h,a.anchor)>.05)a.route=returnRoute(g)
   const r=a.route
   if(!r)return
   const {target,points}=r
@@ -103,7 +116,7 @@ function chooseRoute(g){
   if(changed){
     const next=routeTo(g,target)
     if(!next){
-      a.skipped.set(target,g.time+3)
+      skipBlocked(g,target,3)
       a.route=null
       return
     }
@@ -132,7 +145,7 @@ function advance(g,route,step){
       if(a.route){a.route.retries=1;return}
     }
     if(target===a.anchor)g.stop('无法返回挂机点')
-    else a.skipped.set(target,g.time+8)
+    else skipBlocked(g,target,8)
     a.route=null
   }
 }
@@ -280,7 +293,7 @@ export function tickAuto(g,dt){
     !(h.shieldUntil>g.time&&h.shield>0)&&perform(g,p.school==='sword'?'s3':'t3',h))return
   const route=chooseRoute(g)
   if(!route)return
-  if(route.target!==a.anchor&&!g.safe(h)&&attack(g,route)){
+  if(route.target!==a.anchor&&route.target.lastSeenId==null&&!g.safe(h)&&attack(g,route)){
     route.progress=g.time
     return
   }
