@@ -5,7 +5,7 @@
 ## 第一趟怎么走
 
 1. **试手感**　左键点地或按 WASD 行走。点敌人追击，按住 J 连斩，空格向移动或瞄准方向闪身。滚轮调整视野。靠近铁匠、人物和路标时按 F。
-2. **试挂机**　按 T。还在渡口时，点「去怪区挂机」才会离开安全区。野外以开挂点为圆心，默认活动半径 30 米。遇到危险会闪避、喝药，群怪优先用群攻。再按 T、移动、点击地面、闪避或出招即可接管。
+2. **试挂机**　按 T。还在渡口时，点「去怪区挂机」才会离开安全区。野外以开始挂机的位置为圆心，默认活动半径 30 米。遇到危险会闪避、喝药，群怪优先用群攻。再按 T、移动、点击地面、闪避或出招即可接管。
 3. **进聚灵谷**　点左侧「聚灵谷」或按 M 选秘境寻路。谷口按 F，选「安稳」入谷，再按 T。第五波有精英，第十波有守关兽，休息五秒开始下一轮。可在右侧选择「本轮即停」，或点左侧「离开聚灵谷」返回听雷郡。
 4. **换流派**　停挂后，连续五秒没有造成或受到伤害、无人追击时按 B。选择另一派，拖动招式到技能栏。两派各记六个位置、自动施放顺序和心法。操作面板会暂停游戏，请在场景里等脱战。
 5. **入城与远行**　出谷过石桥，穿禾丰村，进临川南门。沿内墙找马道登墙，再向北出雁回关。按 M 筛查地点、寻路或传送到已开驿站。到边境按 F 确认跨区，四境均可原路返回。
@@ -63,16 +63,21 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 ## 复测
 
+见[试玩记录](VERIFICATION.md)中的路线、经验对照、后期配招、存档与帧率结果。
+
 ```sh
 npm test --prefix xiuxian
 npm run test:shanhe --prefix xiuxian
 npm run soak:shanhe --prefix xiuxian
+node xiuxian/shanhe/tests/trek.mjs
+node xiuxian/shanhe/tests/endgame.mjs
 python3 xiuxian/shanhe/tests/browser.py
 python3 xiuxian/shanhe/tests/browser.py --dist
+python3 xiuxian/shanhe/tests/client.py
 python3 xiuxian/shanhe/tests/expedition.py
 python3 xiuxian/shanhe/tests/recovery.py
 python3 xiuxian/shanhe/tests/offline.py
 python3 xiuxian/shanhe/tests/performance.py
 ```
 
-浏览器检查需要 Python Playwright 与 Chromium，可用 `CHROMIUM` 指定可执行文件，`SHANHE_SCREENSHOTS` 指定截图目录。先构建再测生产目录和单文件。单文件检查在断网浏览器里只注入 HTML，可加 `--file` 在允许本地文件的设备检查直接打开。性能检查单独运行，以免其他进程影响结果。
+浏览器检查使用 Python 3.12、Playwright 与 Chromium，可用 `CHROMIUM` 指定可执行文件，`SHANHE_SCREENSHOTS` 指定截图目录。先构建再测生产目录和单文件。单文件检查在断网浏览器里只注入 HTML，可加 `--file` 在允许本地文件的设备检查直接打开。性能检查单独运行，以免其他进程影响结果。
