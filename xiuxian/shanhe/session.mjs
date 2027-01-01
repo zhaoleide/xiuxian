@@ -5,18 +5,26 @@ import {acquire,owns,release,readProfile,readSlot,writeProfile,writeSlot} from '
 // never write a pre-freeze copy over a newer session's progress.
 export function journal(storage,owner,locks,now=Date.now){
   const key='tingleidu.v3'
-  let active=false,unlock,latest,renewAt=0
+  let active=false,unlock,lockRequest,latest,renewAt=0
   function begin(){
     if(!acquire(storage,owner,now()))return false
-    latest=storage.getItem(key)
-    renewAt=now()+4000
-    return active=true
+    try{
+      const saved=storage.getItem(key)
+      // The recovery prompt releases its lease. A later confirmation only
+      // applies to the very same damaged save, never to a newer writer's data.
+      if(latest!==undefined&&saved!==latest)return false
+      latest=saved
+      renewAt=now()+4000
+      return active=true
+    }finally{
+      if(!active)release(storage,owner)
+    }
   }
   async function start(){
     if(active)return true
     if(!locks)return begin()
     return new Promise((resolve,reject)=>{
-      locks.request(key+'.session',{ifAvailable:true},async token=>{
+      lockRequest=locks.request(key+'.session',{ifAvailable:true},async token=>{
         if(!token||!begin()){resolve(false);return}
         resolve(true)
         await new Promise(done=>unlock=done)
@@ -42,8 +50,9 @@ export function journal(storage,owner,locks,now=Date.now){
   }
   return {start,check,save,read:i=>i?readSlot(storage,i):readProfile(storage),
     release(){
-      try{if(active)release(storage,owner)}
+      try{release(storage,owner)}
       finally{active=false;unlock?.();unlock=null}
+      return lockRequest
     }}
 }
 

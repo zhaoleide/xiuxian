@@ -129,6 +129,10 @@ with surface() as (browser,url):
         press('f')
         click('cross')
         ready(zone)
+        press('m')
+        for kind in ['secret','boss','exit']:
+            assert page.locator('#paper .pin.'+kind).is_visible(),(zone,kind)
+        press('Escape')
         at(secret)
         press('f')
         click('secret')

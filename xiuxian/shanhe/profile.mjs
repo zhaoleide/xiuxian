@@ -1,7 +1,6 @@
 import {decode} from '../src/save.mjs'
 import {initiate,stats,ascend,arts} from '../src/growth.mjs'
 import {rollDrop,rollSword,parseSword} from '../src/gear.mjs'
-import {finalFloor} from '../src/trial.mjs'
 import {makeBuilds,skill,learn} from './skills.mjs'
 
 export const inventoryLimit=1500
@@ -55,7 +54,8 @@ function settings(data){
 // Keep the V2 codec authoritative for the chapter, equipment, pending sword and realm gates.
 function baseProfile(raw){
   const old=decode(raw)
-  valid(old.potions<=3&&old.cultivation.floors<=finalFloor)
+  // V2 repeats the final encounter but records each additional clear.
+  valid(old.potions<=3)
   return old
 }
 // Select only persistent fields so the runtime (including any circular references) stays out.

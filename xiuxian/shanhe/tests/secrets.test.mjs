@@ -65,6 +65,22 @@ test('本轮结束即停不会继续生成，也不会自动升难度',()=>{
   assert.equal(g.secret.completed,10)
   assert.ok(g.secret.resting&&!g.auto.active)
 })
+test('第十波已结算，在休整最后一刻请求停挂仍不刷下一轮',()=>{
+  const g=arena('gu')
+  beginWaves(g,0)
+  for(let i=0;i<420&&g.secret.completed!==10;i++){
+    g.time+=.5
+    g.enemies=[]
+    advanceSecret(g,.5)
+  }
+  assert.equal(g.secret.completed,10)
+  g.time=g.secret.delay
+  g.auto.stopAfterRound=true
+  advanceSecret(g,1/30)
+  assert.equal(g.secret.round,1)
+  assert.equal(g.enemies.length,0)
+  assert.ok(g.secret.resting&&!g.auto.active)
+})
 test('问心台每重首通只结算一次，保留十八重、守阵和最后仙品',()=>{
   const g=arena('trial')
   g.auto.active=false

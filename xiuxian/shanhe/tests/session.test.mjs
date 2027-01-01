@@ -48,8 +48,34 @@ test('仅持有浏览器独占锁的标签能推进，主动释放后可接续',
   const a=journal(storage,'first',manager),b=journal(storage,'second',manager)
   assert.ok(await a.start())
   assert.equal(await b.start(),false)
-  a.release()
-  await new Promise(r=>setImmediate(r))
+  await a.release()
   assert.ok(await b.start())
-  b.release()
+  await b.release()
+})
+
+test('领取租约后若读取失败，仍可立即让另一页接管',async()=>{
+  const storage=new Memory(),a=journal(storage,'first')
+  const read=storage.getItem.bind(storage)
+  storage.getItem=k=>{
+    if(k==='tingleidu.v3')throw Error('读取失败')
+    return read(k)
+  }
+  await assert.rejects(a.start(),/读取失败/)
+  storage.getItem=read
+  assert.ok(await journal(storage,'second').start())
+})
+
+test('确认备份期间若已有新进度，旧会话不能重新领取后覆盖它',async()=>{
+  const storage=new Memory(),a=journal(storage,'first'),b=journal(storage,'second')
+  storage.setItem('tingleidu.v3','broken')
+  assert.ok(await a.start())
+  assert.throws(()=>a.read(),/存档/)
+  await a.release()
+  assert.ok(await b.start())
+  b.save({...newProfile(),materials:13})
+  await b.release()
+  assert.equal(await a.start(),false)
+  assert.throws(()=>a.save(newProfile()))
+  assert.ok(await b.start())
+  assert.equal(b.read().materials,13)
 })

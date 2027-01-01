@@ -7,6 +7,9 @@ import {swordName} from '../src/gear.mjs'
 export const gradeName=['凡品','灵品','玄品','地品','天品','仙品']
 export const treasureName={grain:'禾丰粮车',blueprint:'破甲剑胚',antidote:'解毒药方',cold:'御寒符',thunder:'引雷法器','blade-forged':'破甲剑已铸成'}
 export const npcKind={supply:'trader',smith:'smith',story:'ling',sword:'guard',thunder:'ling'}
+export const springInterval=30
+const springKey=g=>'spring-'+g.region
+export const springRemaining=g=>g.p.timers[springKey(g)]||0
 export function characters(map){
   const npcs=map.pois.filter(p=>npcKind[p.type]).map(p=>({
     ...p,kind:npcKind[p.type],dir:1.35
@@ -161,8 +164,8 @@ export function interact(g,id,choice){
     case 'smith':done=smith(g,q,choice);break
     case 'station':case 'supply':case 'spring':
       if(choice==='rest'&&g.mode==='field')rest(g,q)
-      else if(choice==='rest'&&g.mode==='secret'&&!p.timers['spring-'+g.region]){
-        g.hero.hp=g.hero.maxHp;p.timers['spring-'+g.region]=30
+      else if(choice==='rest'&&g.mode==='secret'&&!springRemaining(g)){
+        g.hero.hp=g.hero.maxHp;p.timers[springKey(g)]=springInterval
         g.say('泉水回春');g.sound('heal')
       }else done=false
       break

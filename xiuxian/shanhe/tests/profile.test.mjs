@@ -6,6 +6,10 @@ import {
 } from '../profile.mjs'
 import {readProfile,writeProfile,readSlot,writeSlot,acquire,owns,release} from '../storage.mjs'
 import {switchSchool} from '../skills.mjs'
+import {challenge,reward} from '../../src/trial.mjs'
+import {decode,encode} from '../../src/save.mjs'
+import {createGame,startTrial} from '../game.mjs'
+import {enter} from '../travel.mjs'
 
 const key='tingleidu.v3'
 class Storage {
@@ -324,10 +328,36 @@ test('满包后当批战利品入暂存，读档与腾位收回均不复制或�
   assert.deepEqual(g.p.overflow,[sword('trial-1',4)])
 })
 
-test('导入不可达的药品数量、试炼层数与未知收藏时拒绝加载，旧档原文保留',()=>{
+test('V2 第十九重的奖励与记录可经自动档、手动卷和文件迁入，山河篇仍止于十八重',()=>{
+  const old=legacy(),s=new Storage()
+  old.hero={hp:old.hp}
+  old.cultivation.floors=0
+  for(let i=1;i<=19;i++){
+    old.trial=challenge(i)
+    old.trial.done=true
+    assert.equal(reward(old,()=>.27).item.id,'trial-'+i)
+  }
+  const raw=encode(old),record=decode(raw)
+  assert.equal(record.cultivation.floors,19)
+  s.setItem('tingleidu.v2',raw)
+  s.setItem('tingleidu.v2.manual.3',raw)
+  for(const p of [readProfile(s),readSlot(s,3),parseProfile(raw)]){
+    const copy=parseProfile(encodeProfile(p))
+    assert.deepEqual(copy.cultivation,record.cultivation)
+    assert.deepEqual(copy.inventory,record.inventory)
+    const g=createGame(copy)
+    assert.ok(enter(g,'he','trial'))
+    assert.equal(startTrial(g),false)
+    assert.equal(g.p.cultivation.floors,19)
+  }
+  assert.equal(s.getItem('tingleidu.v2'),raw)
+  assert.equal(s.getItem('tingleidu.v2.manual.3'),raw)
+})
+
+test('导入不可达的药品数量、非法试炼层数与未知收藏时拒绝加载，旧档原文保留',()=>{
   for(const data of [legacy(),JSON.parse(encodeProfile(newProfile()))]){
     const s=new Storage(),k='tingleidu.v'+data.version
-    for(const bad of [{...data,potions:4},{...data,cultivation:{...data.cultivation,floors:19}}]){
+    for(const bad of [{...data,potions:4},{...data,cultivation:{...data.cultivation,floors:19.5}}]){
       const raw=JSON.stringify(bad)
       s.setItem(k,raw)
       assert.throws(()=>readProfile(s),/存档/)

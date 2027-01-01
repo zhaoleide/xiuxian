@@ -3,6 +3,18 @@ import assert from 'node:assert/strict'
 import {region, regions, location, safe, elevation, zoneName} from '../world.mjs'
 import {canWalk, line, route, straight, length, dist} from '../path.mjs'
 
+test('五张郡图的区域均可绘制，首领地名与坐标对应正确',()=>{
+  const bad=[]
+  for(const {id} of regions){
+    const m=region(id),boss=location(m,'boss-'+id)
+    for(const {name,x,y,r,biome} of m.zones){
+      if(![x,y,r].every(Number.isFinite)||r<=0||typeof biome!=='string')bad.push(name)
+    }
+    assert.ok(m.zones.some(z=>z.x===boss.x&&z.y===boss.y&&z.name===boss.name.split(' · ')[0]),id)
+  }
+  assert.deepEqual(bad,[])
+})
+
 function reachable(m,a,b) {
   assert.ok(canWalk(m,a.x,a.y), 'start '+JSON.stringify(a))
   assert.ok(canWalk(m,b.x,b.y), 'end '+JSON.stringify(b))

@@ -6,7 +6,8 @@ import {tierColors} from './labels.mjs'
 import {treasureName,gradeName} from './activities.mjs'
 import {options} from './secrets.mjs'
 import {inventoryLimit,needXP} from './profile.mjs'
-import {fighting} from './game.mjs'
+import {fighting,onlineMode} from './game.mjs'
+import {finalFloor} from '../src/trial.mjs'
 
 const artDescription=(p,i)=>arts[i][1].replace('归剑',p.school==='sword'?'归剑':'引爆')
 function facts(list){
@@ -36,7 +37,8 @@ export function book(g,u){
 export function character(g){
   const {p,hero:h,stats:s}=g,c=p.cultivation,next=nextRealm(p)
   const detail=facts([['境界',realm(p)],['角色等级',p.level],['灵气',fmt(c.essence)],['气血上限',h.maxHp],['伤害倍率',s.power.toFixed(2)],['暴击率',(s.crit*100).toFixed(1)+' %']])
-  const info='问心台 '+c.floors+' / 18 重　减伤 '+(s.guard*100).toFixed(1)+'%　'+(p.school==='sword'?'归剑':'引爆')+' ×'+s.recall.toFixed(2)
+  const trial=c.floors>finalFloor?'已通关 · 旧档 '+c.floors+' 重':c.floors+' / '+finalFloor+' 重'
+  const info='问心台 '+trial+'　减伤 '+(s.guard*100).toFixed(1)+'%　'+(p.school==='sword'?'归剑':'引爆')+' ×'+s.recall.toFixed(2)
   const msg=!p.chapter.qi?'先去旧铸剑坊找阿绫引气。':next?'下境 <strong>'+next.name+'</strong>　需 '+next.cost+' 灵气　'+(next.gate?'问心台通关 '+next.gate+' 重':'无试炼门槛'):'渡劫圆满。'
   const list=arts.map(([name],i)=>row(name,artDescription(p,i),choice(i===c.art?'已选':'修习','art',i,i===c.art,!p.chapter.qi||fighting(g)))).join('')
   panel('内观',schools[p.school]+'　·　第 '+p.round+' 周目',detail+'<p>'+info+'</p><div class="boxed">'+msg+'</div><h3>心法 · 脱战更换</h3>'+list,
@@ -85,5 +87,5 @@ export function policy(g,u){
     row('拾取与分解','仅处理新掉落，保护首领与任务物品',choice('全收','salvage',0,!cfg.salvage,false,'tiny')+choice('凡、灵折为锻材','salvage',1,cfg.salvage,false,'tiny'))+
     '<h3>施放顺序　<small>拖动或依次点两项交换</small></h3><div class="order">'+order+'</div>'+
     '<p class="muted">先避险和保命，再按敌人数选群攻或单攻。没有合适的招式时普攻。</p>'+summary,
-    button('改配招','book')+stop+button(a.active?'继续挂机':'开始挂机','goAuto','primary',mode==='trial'||g.lesson||g.event))
+    button('改配招','book')+stop+button(onlineMode(g)?'继续挂机':'开始挂机','goAuto','primary',mode==='trial'||g.lesson||g.event))
 }

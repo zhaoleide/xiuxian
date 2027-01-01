@@ -111,6 +111,12 @@ function environment(g){
     }
   }
 }
+export function stopIfRoundEnded(g){
+  if(g.secret?.completed!==10||!g.auto?.active||!g.auto.stopAfterRound)return false
+  g.secret.resting=true
+  g.stop('本轮结束')
+  return true
+}
 function complete(g){
   const s=g.secret
   s.completed=s.wave
@@ -122,17 +128,14 @@ function complete(g){
   h.hp=Math.min(h.maxHp,h.hp+Math.ceil(h.maxHp*(s.wave===10?1:.23)))
   h.poisonUntil=h.freezeUntil=h.rootUntil=0
   g.say(s.wave===10?'守关兽已伏诛 · 休整五秒':'第 '+s.wave+' 波已清 · 回气补药','wave')
-  if(s.wave===10&&g.auto?.active&&g.auto.stopAfterRound){
-    s.resting=true
-    g.stop('本轮结束')
-  }
+  stopIfRoundEnded(g)
   g.save()
 }
 export function advanceSecret(g,dt){
   const s=g.secret
   if(!s||g.hero.hp<=0||s.resting)return
   if(s.delay){
-    if(g.time<s.delay)return
+    if(stopIfRoundEnded(g)||g.time<s.delay)return
     if(s.wave===10){
       s.round++;s.difficulty=g.p.config.difficulty
       nextWave(g,1)

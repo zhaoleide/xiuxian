@@ -34,7 +34,7 @@ export function startSecret(g,difficulty=0){
   if(m.mode!=='field'||![0,1,2].includes(difficulty)||dist(g.hero,location(m,m.secret))>4.4)return false
   enter(g,m.secret)
   beginWaves(g,difficulty)
-  g.say(m.realm+' · 按 T 开启连续修炼','rare')
+  g.say(m.realm+' · 按 T 开启连续修炼','autoHint')
   g.save()
   return true
 }

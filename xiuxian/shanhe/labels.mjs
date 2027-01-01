@@ -64,8 +64,11 @@ function bar(c,x,y,w,frac,color){
   c.fillStyle='#ffffff45';c.fillRect(left,y,w,1)
 }
 function units(c,cam,g,size,protectedHero){
-  const u=cam.u,occupied=[]
-  const priority=e=>e===g.target||e===g.hover||e.boss?3:e.elite||e.nest?2:0
+  const u=cam.u,occupied=[],reserved=[]
+  if(protectedHero)reserved.push({x:protectedHero.x,half:Math.max(32,.7*u),
+    top:Math.round(protectedHero.y-2.4*u)-size-8,bottom:protectedHero.y+.35*u})
+  const priority=e=>e===g.target||e===g.hover||e.boss?3:e.elite||e.nest?2:
+    e.exposedUntil>g.time||e.windup?.kind==='venom'||e.windup?.kind==='whistle'?1:0
   const set=g.enemies.filter(e=>e.hp>0&&dist(e,g.hero)<Math.max(cam.w,cam.h/TY)/u)
     .sort((a,b)=>priority(b)-priority(a)||a.y-b.y)
   const crowd=set.length>12||set.length>=5&&g.time-g.lastFight<2
@@ -76,12 +79,23 @@ function units(c,cam,g,size,protectedHero){
     let py=Math.round(y-dz)
     const strong=priority(e)
     const width=e.boss?107:e.elite||e.nest?68:crowd?32:44
-    if(protectedHero&&Math.abs(x-protectedHero.x)<Math.max(32,.7*u)+width/2&&
-      py>=protectedHero.y-2.4*u-size*2&&py<=protectedHero.y+.35*u){
-      // Keep priority targets and warnings readable above the player's bar.
-      if(!strong&&!(e.exposedUntil>g.time)&&!['venom','whistle'].includes(e.windup?.kind))continue
-      py=Math.round(protectedHero.y-2.4*u-size*3)
-    }
+    const text=e.dummy?e.name:e.level+'  '+e.name
+    const hint=e.boss&&!e.guardian&&e.aggro&&g.mode==='field'&&e.windup&&bossHint[e.kind]
+    const warning=e.exposedUntil>g.time?['破绽','#fff494']:
+      e.windup?.kind==='venom'?['毒囊 '+Math.ceil(e.windup.sacHp),'#fcce65']:
+      e.windup?.kind==='whistle'?['哨声','#ffd267']:null
+    // Reserve the entire stack before painting any part. Shock pips sit
+    // between the health bar and warning, with a second line above for bosses.
+    const warningY=size+(e.shock?16:7)
+    const above=size+9+(hint?size+5:0)
+    const below=warning?warningY+5:e.shock?14:6
+    const half=strong?Math.max(width,size*Math.max(text.length,hint?.length||0,warning?.[0].length||0)+8)/2:width/2
+    const collision=r=>Math.abs(x-r.x)<half+r.half+2&&py+below>=r.top&&py-above<=r.bottom
+    if(strong){
+      let row
+      while((row=reserved.find(collision)))py=row.top-below-4
+      reserved.push({x,half,top:py-above,bottom:py+below})
+    }else if(reserved.some(collision))continue
     if(!e.dummy)bar(c,x,py,width,e.hp/e.maxHp,e.exposedUntil>g.time?'#ffcc73':e.elite?'#e98649':'#df5646')
     if(e.shock){
       c.fillStyle='#daecff';c.strokeStyle='#5234aa';c.lineWidth=1
@@ -89,16 +103,12 @@ function units(c,cam,g,size,protectedHero){
         c.beginPath();c.arc(x+(j-.5*(e.shock-1))*9,py+9,3.4,0,6.29);c.fill();c.stroke()
       }
     }
-    if(e.exposedUntil>g.time)caption(c,'破绽',x,py+size*1.43,size,'#fff494')
-    else if(e.windup?.kind==='venom')caption(c,'毒囊 '+Math.ceil(e.windup.sacHp),x,py+size*1.43,size,'#fcce65')
-    else if(e.windup?.kind==='whistle')caption(c,'哨声',x,py+size*1.43,size,'#ffd267')
+    if(warning)caption(c,warning[0],x,py+warningY,size,warning[1])
     if(!strong&&!e.dummy&&(crowd||occupied.some(p=>Math.abs(p.x-x)<98&&Math.abs(p.y-py)<26)))continue
-    if(strong)while(occupied.some(p=>Math.abs(p.x-x)<100&&Math.abs(p.y-py)<18))py-=19
     occupied.push({x,y:py})
     const color=e.dummy?'#e5c593':e.boss?'#ffd59a':e.elite?'#ffbe65':'#ffe4cd'
-    const text=e.dummy?e.name:e.level+'  '+e.name
     caption(c,text,x,py-5,strong?size:Math.max(12,size-2),color)
-    if(e.boss&&!e.guardian&&e.aggro&&g.mode==='field'&&e.windup)caption(c,bossHint[e.kind],x,py-size-9,size-1,'#ffdf84')
+    if(hint)caption(c,hint,x,py-size-9,size-1,'#ffdf84')
   }
 }
 function numbers(c,cam,g,size){

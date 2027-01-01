@@ -22,7 +22,7 @@ function pen(m){
   const bridge=(x,y,w,h,wood=false)=>m.bridges.push({x,y,w,h,wood})
   const town=(id,name,x,y,r=18,style='village')=>{
     poi(id,name,'station',x,y)
-    m.settlements.push({id,x,y,r,style})
+    m.settlements.push({id,name,x,y,r,style})
     zone(name,x,y,r+5,style)
   }
   const exit=(id,name,x,y,to,returnId)=>poi(id,name,'exit',x,y,{to,returnId})
@@ -174,13 +174,14 @@ export function outer(m){
     site(m.id+'-'+sx,name,sx,sy,biome)
     zone(name,sx,sy,77,biome)
   }
-  gate(...d.secret);boss(d.boss[2],...d.boss);event(...d.event)
+  const [bx,by,bossName]=d.boss
+  gate(...d.secret);boss(bossName,bx,by);event(...d.event)
   d.paths.forEach((p,i)=>road(i?4:6,...p))
   d.rivers?.forEach(r=>river(...r))
   d.ponds?.forEach(p=>pond(...p))
   d.bridges?.forEach(p=>bridge(...p,true))
   zone(m.realm+'外',...d.secret,46,d.style)
-  zone(d.boss[2].split(' · ')[0],...d.boss,58,d.style)
+  zone(bossName.split(' · ')[0],bx,by,58,d.style)
 }
 
 export function sanctum(m){

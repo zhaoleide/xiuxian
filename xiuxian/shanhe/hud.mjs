@@ -1,6 +1,6 @@
 import {realm} from '../src/growth.mjs'
-import {skill} from './skills.mjs'
-import {slots,nearestInteraction,objective} from './game.mjs'
+import {skill,skills} from './skills.mjs'
+import {slots,nearestInteraction,objective,onlineMode} from './game.mjs'
 import {remaining} from './spells.mjs'
 import {miniMap} from './cartography.mjs'
 import {zoneName,info,location} from './world.mjs'
@@ -21,10 +21,13 @@ const common={
 }
 function docking(g){
   const bar=slots(g)
+  // Level-up fills the first open slot in catalogue order, even after swaps.
+  const pending=bar.includes(null)&&!g.lesson?skills.filter(s=>s.school===g.p.school&&!bar.includes(s.id)):[]
   const pool=['basic','dodge',...bar,'drink']
   const text=pool.map((id,i)=>{
     const c=common[id],s=skill(id)
-    const name=c?.name||s?.name||((i===6?3:5)+'级')
+    const next=id?null:pending.shift()
+    const name=c?.name||s?.name||(next?.level>g.p.level?next.level+'级':'未配')
     const style=c?'background-position:'+c.pos:sprite(id)
     const label=c?.key||keys[i-2]
     return '<button class="'+(c?'old':s?'active':'empty')+'" data-use="'+(id||'')+'" aria-label="'+label+' '+name+'" style="'+style+'">'+
@@ -94,7 +97,7 @@ function tasks(g){
   }else write(gate,'◇  离开'+m.name+'　返回'+info(g.region).name)
   $('choice').hidden=!g.first||!!g.walk||g.time>45||mode!=='field'||g.auto.active||g.p.chapter.accepted
   const q=nearestInteraction(g)
-  $('talk').hidden=!q||g.lesson||g.auto.active
+  $('talk').hidden=!q||g.lesson||onlineMode(g)
   if(q&& !$('talk').hidden)assign('talk','<button data-action="interact"><kbd>F</kbd>'+q.name+'</button>')
   const walk=g.walk
   $('route').hidden=!walk
@@ -146,12 +149,12 @@ export function createHUD(){
     write($('zone'),zoneName(g.map,g.hero))
     write($('coord'),Math.round(g.hero.x)+' · '+Math.round(g.hero.y))
     paint(g)
-    const a=g.auto?.active||!!g.walk?.hunt
+    const a=onlineMode(g)
     if(String(a)!==$('auto').getAttribute('aria-pressed')){
       $('auto').setAttribute('aria-pressed',String(a))
       $('auto').innerHTML='<i>'+(a?'Ⅱ':'◎')+'</i>'+(a?'接管':'挂机')+' <kbd>T</kbd>'
     }
-    const messages=g.messages.filter(m=>g.time-m.at<(m.kind==='rare'?4.2:2.5)).slice(-2)
+    const messages=g.messages.filter(m=>g.time-m.at<(m.kind==='rare'||m.kind==='autoHint'?4.2:2.5)).slice(-2)
     assign('toast',messages.map(m=>'<div class="'+m.kind+'">'+escapeText(m.text)+'</div>').join(''))
     $('saved').hidden=!g.savedAt||g.time-g.savedAt>1.1
   }

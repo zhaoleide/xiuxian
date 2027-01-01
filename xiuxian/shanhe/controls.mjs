@@ -1,11 +1,20 @@
 import {manual,slots,nearestInteraction,pointsOfInterest} from './game.mjs'
 import {dist} from './path.mjs'
 import {unlock} from '../src/audio.mjs'
-import {$} from './format.mjs'
+import {skill} from './skills.mjs'
+import {$,keys as slotKeys} from './format.mjs'
 
 const bar=['KeyK','KeyQ','KeyE','KeyR','Digit2','Digit3']
 const movement=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
 const screens={KeyB:'book',KeyC:'character',KeyM:'map',KeyH:'help',KeyI:'bag'}
+function resourceHint(g){
+  const sword=g.p.school==='sword'
+  const sources=sword?['s0','s4','s10','s11','s2']:['t0','t4','t9']
+  const bar=slots(g),id=sources.find(s=>bar.includes(s))
+  if(!id)return '按 B 配入'+(sword?'裂空剑气留印':'掌心连雷使敌人感电')
+  const action=id==='s2'?'命中三人留印':sword?'留印':'使敌人感电'
+  return '先按 '+slotKeys[bar.indexOf(id)]+' 用'+skill(id).name+action
+}
 export function controls(c,ui){
   const keys=new Set(),canvas=$('scene')
   let cursor,zoom=1
@@ -43,15 +52,15 @@ export function controls(c,ui){
     return target()||aim()
   }
   function play(id,p){
+    if(!id){ui.show('book');return}
     const g=c.game
     if(!manual(g,id,p)&&!(g.hero.busyUntil>g.time)){
       if(id==='drink')g.say(!g.p.potions?'伤药用尽':'气血已满或伤药尚未冷却')
-      else if(id==='s1'&&!g.hero.marks.length)g.say('先按 Q 以剑气留印')
-      else if(id==='t2'&&!g.enemies.some(e=>e.shock))g.say('先按 Q 让敌人感电')
+      else if((id==='s1'||id==='s8')&&!g.hero.marks.length||id==='t2'&&!g.enemies.some(e=>e.shock))g.say(resourceHint(g))
       else if(id!=='basic')g.say('检查目标、距离和冷却')
     }
   }
-  c.aim=point
+  c.play=id=>play(id,point())
   c.reset=reset
   c.zoom=n=>{zoom=n?Math.max(.65,Math.min(1.5,zoom+n)):1;c.render.setZoom(zoom)}
   window.addEventListener('keydown',e=>{
@@ -87,11 +96,7 @@ export function controls(c,ui){
       const {dx,dy}=g.input
       play('dodge',dx||dy?{x:g.hero.x+dx,y:g.hero.y+dy}:aim())
     }else if(key==='Digit1')play('drink')
-    else if(bar.includes(key)){
-      const id=slots(g)[bar.indexOf(key)]
-      if(id)play(id,point())
-      else ui.show('book')
-    }
+    else if(bar.includes(key))c.play(slots(g)[bar.indexOf(key)])
   })
   window.addEventListener('keyup',e=>{
     keys.delete(e.code)
@@ -117,7 +122,7 @@ export function controls(c,ui){
     cursor={x:e.clientX,y:e.clientY}
     e.preventDefault()
     const foe=target()
-    if(e.button===2){play(slots(g)[0],point());return}
+    if(e.button===2){c.play(slots(g)[0]);return}
     if(e.button!==0)return
     if(foe){manual(g,'attack',foe);return}
     const u=c.render.cam.u

@@ -18,6 +18,9 @@ export {travel,travelHome,startSecret,startTrial,teleport,fighting} from './trav
 export {interact,nearestInteraction,pointsOfInterest} from './activities.mjs'
 export {objective,slots,endPractice} from './stories.mjs'
 
+// A requested camp walk runs online until arrival hands control to combat.
+export const onlineMode=g=>g.auto.active||!!g.walk?.hunt
+
 export function toSave(g){
   g.p.hp=g.hero.hp
   return g.p
@@ -40,6 +43,12 @@ export function createGame(p=newProfile(),random=Math.random){
   g.give=(item,protect)=>give(g,item,protect)
   g.drop=source=>dropSword(g,source)
   g.stop=reason=>{
+    if(g.walk?.hunt){
+      g.walk=null
+      g.hero.moving=false
+      g.auto.reason=reason
+      g.say('已取消前往怪区')
+    }
     if(g.auto?.active){
       stopAuto(g,reason)
       g.say('已停挂 · '+reason,'stop')
@@ -73,19 +82,15 @@ export function seekCamp(g){
     .sort((a,b)=>dist(h,a)-dist(h,b))
   for(const c of choices){
     if(!walkTo(g,{...c,name:'普通怪区 · 抵达后挂机'}))continue
-    g.stop('前往怪区')
+    stopAuto(g,'前往怪区')
     g.walk.hunt=true
+    g.save()
     return true
   }
   return false
 }
 export function toggleAuto(g){
-  if(g.walk?.hunt){
-    g.walk=null
-    g.say('已取消前往怪区')
-    return true
-  }
-  if(g.auto?.active){g.stop('手动接管');return true}
+  if(onlineMode(g)){g.stop('手动接管');return true}
   if(g.lesson||g.event||g.mode==='trial'||g.hero.hp<=0||g.p.overflow.length)return false
   if(g.practice)endPractice(g)
   g.walk=g.target=null
@@ -97,6 +102,7 @@ export function toggleAuto(g){
     }else {g.secret.resting=false;g.secret.delay=g.time||.01}
   }
   if(!startAuto(g))return false
+  g.messages=g.messages.filter(m=>m.kind!=='autoHint')
   g.say('开始挂机 · 按 T 或手动操作接管')
   return true
 }

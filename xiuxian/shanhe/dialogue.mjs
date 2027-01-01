@@ -1,5 +1,6 @@
 import {challenge} from '../src/trial.mjs'
 import {adventures} from './stories.mjs'
+import {springInterval,springRemaining} from './activities.mjs'
 import {info} from './world.mjs'
 import {secretInfo,traits,options} from './secrets.mjs'
 import {button,choice,actions,panel} from './panel.mjs'
@@ -101,10 +102,18 @@ export function dialogue(g,q){
       buttons=[button('前往'+other.name,'cross','primary')]
       break
     }
-    case 'supply':case 'station':case 'spring':
+    case 'spring':{
       if(g.mode==='trial'){body='<p>击败本阵后，在台心的回春阵中疗伤。</p>';break}
+      tag='疗伤'
+      const left=springRemaining(g)
+      words='在泉边按 F，选择「调息疗伤」恢复全部气血。每隔 '+springInterval+' 秒可用一次。'
+      body=left?'<p>还需 '+timeLeft(left)+' 才能再次疗伤。请返回场景等待。</p>':'<p>泉水充盈，现在可以疗伤。</p>'
+      buttons=[choice('调息疗伤','do','rest',false,!!left,'primary')]
+      break
+    }
+    case 'supply':case 'station':
       tag=q.type==='station'?'驿站':'疗伤'
-      words=q.type==='spring'?'泉中灵气尚足，驻足即可疗伤。':q.id==='farmer'&&p.relics.includes('grain')?'恩人，又要远行吗？这一包伤药请务必收下。':'赶了一路，先歇歇脚吧。看你风尘仆仆的，气血和药都补一补。'
+      words=q.id==='farmer'&&p.relics.includes('grain')?'恩人，又要远行吗？这一包伤药请务必收下。':'赶了一路，先歇歇脚吧。看你风尘仆仆的，气血和药都补一补。'
       buttons=[doIt('调息补给','rest')]
       if(g.mode==='field')buttons.push(button('去驿站','stations'))
       break

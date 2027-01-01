@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert'
 import test from 'node:test'
-import {createGame,step,interact,startSecret,nearestInteraction,pointsOfInterest} from '../game.mjs'
+import {createGame,step,interact,startSecret,nearestInteraction,pointsOfInterest,toggleAuto,seekCamp} from '../game.mjs'
 import {location} from '../world.mjs'
 import {enter} from '../travel.mjs'
 import {dist} from '../path.mjs'
@@ -32,4 +32,23 @@ test('奇遇现场只在能操作的位置提示互动',()=>{
   assert.notEqual(nearestInteraction(g)?.id,'objective')
   g.hero.x-=.75
   assert.equal(nearestInteraction(g)?.id,'objective')
+})
+
+test('前往怪区途中接管会取消路线，之后不再自行开挂',()=>{
+  const g=createGame()
+  assert.ok(toggleAuto(g)&&seekCamp(g)&&g.walk.hunt)
+  assert.ok(!g.messages.some(m=>m.kind==='stop'))
+  step(g,.5)
+  g.stop('手动接管')
+  assert.equal(g.walk,null)
+  step(g,12)
+  assert.equal(g.auto.active,false)
+})
+
+test('野外战败会提示实际返回的安全点',()=>{
+  const g=createGame()
+  enter(g,'he','farm')
+  g.hero.hp=0
+  step(g,1/30)
+  assert.match(g.messages.at(-1).text,/回到禾丰村/)
 })

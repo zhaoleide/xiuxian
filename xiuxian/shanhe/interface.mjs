@@ -1,8 +1,9 @@
 import {toggleMute} from '../src/audio.mjs'
 import {destination} from './cartography.mjs'
 import {location} from './world.mjs'
-import {changeSchool,seekCamp,interact,manual,nearestInteraction,objective,startSecret,
+import {changeSchool,seekCamp,interact,manual,nearestInteraction,objective,onlineMode,startSecret,
   startTrial,toggleAuto,travel,travelHome,teleport,toSave} from './game.mjs'
+import {stopIfRoundEnded} from './secrets.mjs'
 import {button,panel,confirm,message} from './panel.mjs'
 import {book,character,policy,bag} from './lists.mjs'
 import {atlas,inns,stations} from './map-panel.mjs'
@@ -35,7 +36,7 @@ export function controller(client){
   const refresh=()=>show(u.name,u.q)
   function close(resume=false){
     const g=client.game
-    if(!resume&&g.auto.active){show('paused');return}
+    if(!resume&&onlineMode(g)){show('paused');return}
     g.paused=false
     g.open=null;overlay.hidden=true
     $('scene').inert=$('hud').inert=false
@@ -80,8 +81,7 @@ export function controller(client){
       show(key);return
     }
     if(data.use!=null){
-      if(data.use)manual(g,data.use,client.aim())
-      else show('book')
+      client.play(data.use)
       return
     }
     if(data.choose){
@@ -119,6 +119,7 @@ export function controller(client){
       case 'manual':stop();break
       case 'auto':start();break
       case 'interact':talk();break
+      case 'talk':show('talk',q);break
       case 'seekCamp':
         if(!seekCamp(g))g.say('附近没有合适的怪区，按 M 另选目的地')
         break
@@ -139,9 +140,10 @@ export function controller(client){
         confirm('开启下一周目','<p>领取未结清的古剑，重置剧情敌人与援军。原有修为和藏剑不会改变。</p>','rematch','talk')
         break
       case 'rematch':success(interact(g,q.id,'restart'));break
-      case 'goAuto':if(g.auto.active)close(true);else start();break
+      case 'goAuto':if(onlineMode(g))close(true);else start();break
       case 'stopRound':
         g.auto.stopAfterRound=!g.auto.stopAfterRound
+        stopIfRoundEnded(g)
         if(g.paused)refresh()
         display(g,true)
         break
