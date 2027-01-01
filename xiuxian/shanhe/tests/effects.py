@@ -149,7 +149,27 @@ with surface() as (browser, url):
       try{labels(ctx,camera(g.map,g.hero,w,h,1),g)}finally{prototype.fillText=draw}
       check(captions.includes('经验 +52')&&!captions.includes('经验 +13'),'overlapping experience labels')
       check(captions.includes('玄品剑')&&g.effects.length===4,'lost loot in group kill')
+      g.effects=[{kind:'dash',school:'sword',x:g.hero.x-4,y:g.hero.y,
+        tx:g.hero.x,ty:g.hero.y,start:g.time-.13,duration:.37,radius:.6}]
+      const crossing=paint()
+      g.effects[0].id='s10'
+      check(differentShape(crossing,paint())>.2,'a stepping stone produced a sword attack')
+      g.effects=[{kind:'hurt',amount:16,x:g.hero.x,y:g.hero.y,start:g.time,duration:.6}]
+      g.hero.hp=g.hero.maxHp-16
+      g.hero.poisonUntil=g.time+1
+      for(const zoom of [.65,1,1.5]){
+        const cam=camera(g.map,g.hero,w,h,zoom),p=project(cam,g.hero)
+        const top=Math.round(p.y-2.4*cam.u)
+        function status(hide){
+          g.noNumbers=hide
+          ctx.clearRect(0,0,w,h)
+          labels(ctx,cam,g,true)
+          return ctx.getImageData(p.x-29,top-21,58,27).data
+        }
+        const base=status(true),text=status(false)
+        check(base.every((v,i)=>v===text[i]),'damage covered poison or health bar at '+zoom)
+      }
       return failures
     }""")
     assert not failures, failures
-    print('24 skills, combo cuts, dodge, cancellations, geometry, replay, expiry, danger rims, trial and group XP passed')
+    print('24 skills, combo, dodge, cancellation, geometry, replay, expiry, danger rims, trial, XP, debuff and tide passed')

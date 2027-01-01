@@ -250,6 +250,15 @@ function pierce(c,u,f,x,y,q,t){
 function dash(c,u,f,x,y,q,t){
   const dx=q.x-x,dy=q.y-y,len=Math.hypot(dx,dy)
   if(len<1)return
+  if(!f.id){
+    // Crossing the tidal stepping stones is movement, even for a thunder
+    // character. Keep the spray at foot height and never draw a weapon.
+    c.save()
+    c.globalAlpha*=.65*(1-t)
+    glintTrail(c,[{x,y},{x:x+dx*.5,y:y+dy*.5-u*.31},q],u*.094,jade)
+    c.restore()
+    return
+  }
   const swap=f.id==='s8',thrust=f.id==='s4',roll=f.id==='dodge'
   const reach=roll?len*(.5-.5*Math.cos(t*pi)):len
   c.save()
@@ -269,7 +278,7 @@ function dash(c,u,f,x,y,q,t){
   }
   if(!roll){
     billow(c,0,0,u*1.17,t,jade,19,7)
-    if(!thrust&&!swap){
+    if(f.id==='s10'){
       const streak=[]
       for(let i=0;i<=20;i++){
         const v=i/20

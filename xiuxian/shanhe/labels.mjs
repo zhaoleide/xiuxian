@@ -112,7 +112,7 @@ function units(c,cam,g,size,protectedHero){
   }
 }
 const columns=[0,1,-1,2,-2,3,-3,4,-4]
-function numbers(c,cam,g,size,hero){
+function numbers(c,cam,g,size,hero,debuff){
   if(g.noNumbers||!g.effects.length)return
   // A volley may kill a whole pack in one simulation step. Sum its XP once,
   // away from the blades, retaining the separate labels for actual drops.
@@ -153,7 +153,11 @@ function numbers(c,cam,g,size,hero){
       x=startX+column*side*(drop?78:42)
       if(x<12||x>cam.w-12)continue
       y=startY
-      if(Math.abs(x-hero.x)<Math.max(35,.87*cam.u))y=Math.min(y,hero.y-2.63*cam.u)
+      const half=debuff?size+gap:35
+      if(Math.abs(x-hero.x)<Math.max(half,.87*cam.u)){
+        const barY=Math.round(hero.y-2.4*cam.u)
+        y=Math.min(y,hero.y-2.63*cam.u,barY-(debuff?size+16:6))
+      }
       for(let row=0;row<5&&y>=gap;row++,y-=gap){
         if(occupied.some(v=>Math.abs(v.x-x)<(drop||v.drop?65:38)&&Math.abs(v.y-y)<Math.max(v.gap,gap)))continue
         placed=true
@@ -176,15 +180,15 @@ export function labels(c,cam,g,crowded){
   placeNames(c,cam,g,size)
   const h=g.hero,pt=project(cam,h)
   units(c,cam,g,size,crowded?pt:null)
+  const debuff=h.freezeUntil>g.time?'冰冻':h.rootUntil>g.time?'束缚':h.poisonUntil>g.time?'中毒':h.slowUntil>g.time?'缓速':''
   if(h.hp<h.maxHp||g.mode!=='field'||g.auto?.active){
     bar(c,pt.x,Math.round(pt.y-2.4*cam.u),56,h.hp/h.maxHp,'#76e1a4')
-    const debuff=h.freezeUntil>g.time?'冰冻':h.rootUntil>g.time?'束缚':h.poisonUntil>g.time?'中毒':h.slowUntil>g.time?'缓速':''
     if(debuff)caption(c,debuff,pt.x,pt.y-2.4*cam.u-4,size-1,'#c1e7fa')
   }
   for(const z of g.hazards)if(z.safe){
     const {x,y}=project(cam,z)
     caption(c,z.kind==='ward'?'护心':'安全',x,y+3,size-1,'#cbffff')
   }
-  numbers(c,cam,g,size,pt)
+  numbers(c,cam,g,size,pt,debuff)
   c.restore()
 }
