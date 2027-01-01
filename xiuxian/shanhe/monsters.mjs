@@ -137,7 +137,8 @@ function approach(g,e) {
 function takeTurn(g,e,dt) {
   if (e.stunUntil>g.time) {
     interrupt(g,e)
-    action(g,e,'Stunned',e.stunUntil-g.time)
+    if(e.action!=='Stunned')action(g,e,'Stunned',e.stunUntil-g.time)
+    else e.actionEnd=e.stunUntil
     return
   }
   callPack(g,e)

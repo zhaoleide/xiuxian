@@ -143,12 +143,17 @@ function buildTowns(m){
     add(style==='frost'?'fir':style==='desert'?'palm':'blossom',x-12,y+2,6)
     add('banner',x+3,y+5,1.3)
     if(id==='harbor')add('ship',728,253,12)
+    if(id==='farm')add('wagon',x-4,y+8,4.6,false,{origin:'returned'})
   }
   for(const p of m.pois){
     if(p.type==='secret')add('portal',p.x,p.y-1.4,6)
     if(p.type==='station')add('sign',p.x-2.8,p.y+1.2,1.7)
     if(p.type==='trial'||p.type==='spring')add('shrine',p.x,p.y-1,3.6)
-    if(p.type==='event')add(m.id==='hai'?'boat':m.id==='xue'?'tower':'wagon',p.x+2.8,p.y-1,4.6)
+    if(p.type==='event'){
+      const prop={he:'wagon',sha:'wagon',xue:'tower',ze:'basket',hai:'ship'}[m.id]
+      add(prop,p.x+2.8,p.y-1,m.id==='hai'?9:m.id==='ze'?2.4:4.6,false,{origin:p.id})
+    }
+    if(p.minor)add({herb:'flower',chest:'chest',campfire:'fire'}[p.type],p.x,p.y,1.75,false,{origin:p.id})
     if(p.theme==='camp')add('tent',p.x+3,p.y-6,6)
     if(p.theme==='tower'||p.theme==='gate')add(p.theme,p.x,p.y-2,13)
     if(p.type==='exit')add(['east','back-hai'].includes(p.id)?'boat':'arch',p.x,p.y-2,8)
@@ -225,8 +230,9 @@ function groundFeatures(m,random){
         if(type==='sign')m.props.push({type,x,y,w:1.6})
         else{
           const name={herb:'灵草',chest:'旧木匣',campfire:'旅人篝火'}[type]
-          m.pois.push({x,y,id:m.id+'-road-'+n,name,type,minor:true})
-          m.props.push({type:{herb:'flower',chest:'chest',campfire:'fire'}[type],x,y,w:1.55})
+          const id=m.id+'-road-'+n
+          m.pois.push({x,y,id,name,type,minor:true})
+          m.props.push({type:{herb:'flower',chest:'chest',campfire:'fire'}[type],x,y,w:1.55,origin:id})
         }
       }
     }
@@ -288,4 +294,14 @@ export function region(id){
     maps.set(id,generate(id))
   }
   return maps.get(id)
+}
+
+// A saved expedition can change what stands in town. Maps are shared and
+// cached, so resolve these small visual changes per profile.
+export function visibleProp(prop,p){
+  const id=prop.origin
+  if(!id)return true
+  if(id==='returned')return p.relics?.includes('grain')||false
+  if(id.startsWith('event-')&&id!=='event-he')return true
+  return !p.timers[id]
 }

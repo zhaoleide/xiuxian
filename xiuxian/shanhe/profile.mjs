@@ -101,7 +101,8 @@ export function encodeProfile(p){
   return JSON.stringify({version:3,...snapshot(p)})
 }
 
-export const needXP=level=>130+50*(level-1)
+// A short initiation stretch gets both schools through their first seven moves.
+export const needXP=level=>level<8?130+50*(level-1):850+45*(level-8)
 export function gainXP(g,amount,regionMax){
   const {p}=g,before=p.level
   if(before>=levelCap||!Number.isFinite(amount)||amount<=0)return 0
@@ -157,7 +158,7 @@ const value=item=>(item.tier??0)+1
 export function awardSword({p},item,protect=false){
   if(ownsSword(p,item.id))return 'duplicate'
   if(p.config.salvage&&!protect&&!protectedSword(item.id)&&item.tier<=1){
-    p.materials+=value(item)
+    p.materials=Math.min(Number.MAX_SAFE_INTEGER,p.materials+value(item))
     return 'salvaged'
   }
   if(p.inventory.length>=inventoryLimit){
@@ -177,6 +178,6 @@ export function destroySword(p,id){
   const i=p.inventory.findIndex(s=>s.id===id)
   if(i<0)return 0
   const gain=value(p.inventory.splice(i,1)[0])
-  p.materials+=gain
+  p.materials=Math.min(Number.MAX_SAFE_INTEGER,p.materials+gain)
   return gain
 }

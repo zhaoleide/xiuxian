@@ -110,6 +110,7 @@ export function tickWalk(g,dt){
   if(!g.straight(h,p)){
     if(g.time-walk.at<.35)return
     if(!walkTo(g,{...walk.goal,id:walk.id,name:walk.name}))g.walk=null
+    else if(walk.hunt)g.walk.hunt=true
     return
   }
   toward(g,h,p,step)

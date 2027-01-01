@@ -44,6 +44,7 @@ export function tinglei(m){
   site('stoneBridge','石拱桥',214,436,'bridge')
   town('farm','禾丰村',354,421,20,'farm')
   poi('farmer','禾丰村医','supply',360,418)
+  poi('farm-herbs','村医药畦','herb',348,423,{minor:true})
   event(313,449)
   town('city','临川城',392,285,34,'city')
   poi('market','南市','supply',400,317)
@@ -65,6 +66,7 @@ export function tinglei(m){
   gate(101,281)
   town('harbor','潮生港',668,263,24,'port')
   poi('sailor','渡口船家','supply',676,260)
+  poi('harbor-spare','船坞余料','chest',662,265,{minor:true})
   site('egret','白鹭洲',567,442,'marsh')
   site('pass','雁回关',394,68,'gate')
   boss('沉剑潭 · 雷角兽',628,106)
@@ -156,6 +158,16 @@ export function outer(m){
   town('retreat-'+m.id,d.other[2],d.other[0],d.other[1],18,d.style)
   poi('vendor-'+m.id,'行脚商人','supply',x+6,y-3)
   poi('hermit-'+m.id,'游方郎中','supply',d.other[0]+6,d.other[1]-3)
+  const work={
+    sha:[['刀阵木人','practice'],['商队余料','chest']],
+    ze:[['树屋药篓','herb'],['百草园','herb']],
+    xue:[['猎户练武桩','practice'],['驿站炭火','campfire']],
+    hai:[['渔行旧匣','chest'],['潮汐灵草','herb']]
+  }[m.id]
+  for(const [n,[name,type]] of work.entries()){
+    const s=m.settlements[n]
+    poi('craft-'+s.id,name,type,s.x-6,s.y+2,{minor:type!=='practice'})
+  }
   if(m.id==='sha')m.cities.push({x,y,w:82,h:76})
   exit('back-'+m.id,'返回听雷郡',d.back[0],d.back[1],'he',d.back[2])
   for(const [sx,sy,name,biome] of d.sites){

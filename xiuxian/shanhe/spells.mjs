@@ -44,7 +44,7 @@ export function basic(g,point) {
     }
     if (!first) return
     h.comboUntil = h.actionEnd+.32
-    if (step===3 && g.p.equipment?.tassel==='thunder') trigger(g,'basic',first)
+    if (step===3 && (g.lesson || g.p.equipment?.tassel==='thunder')) trigger(g,'basic',first)
     if (h.echoReady && g.p.equipment?.sword?.echo) trigger(g,'basic',first)
     h.echoReady = false
   })
@@ -107,7 +107,7 @@ const actions = {s2:'Slash2',s4:'Slash3',s5:'Slash1',s7:'Slash3',s8:'Dodge',s10:
 export function cast(g,id,point) {
   const s = skill(id)
   if (!s || s.school!==g.p.school || s.level>g.p.level ||
-      !g.p.builds[s.school].slots.includes(id) || !ready(g,id,point)) return false
+      !(g.lesson?.slots ?? g.p.builds[s.school].slots).includes(id) || !ready(g,id,point)) return false
   const h = g.hero
   const target = position(point ?? h)
   const dir = angle(h,target)
