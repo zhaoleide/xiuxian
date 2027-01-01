@@ -1,0 +1,282 @@
+import {skill} from './skills.mjs'
+import {basic,cast,dodge,remaining} from './spells.mjs'
+import {along,angle,offset,position} from './spell-state.mjs'
+import {dist,length,segmentDistance} from './path.mjs'
+import {inHazard} from './monsters.mjs'
+import {speed} from './navigation.mjs'
+
+export function startAuto(g){
+  if(g.auto?.active||g.mode==='trial'||g.lesson||g.event||g.hero.hp<=0||g.p.overflow?.length)return false
+  g.auto={active:true,start:g.time,anchor:position(g.hero),reason:'',duration:0,stopAfterRound:false,
+    kills:0,levels:0,xp:0,essence:0,potions:0,items:0,materials:0,grades:[0,0,0,0,0,0],
+    route:null,lastDeath:-Infinity}
+  return true
+}
+export function stopAuto(g,reason){
+  const a=g.auto
+  if(!a?.active)return
+  a.active=false
+  a.duration=g.time-a.start
+  a.reason=reason
+  a.route=null
+  a.bosses=[]
+  g.hero.moving=false
+}
+export function autoDeath(g){
+  const a=g.auto
+  if(!a?.active)return false
+  a.route=null
+  if(g.mode==='field')g.stop('野外战败 · 返回安全点')
+  else if(g.time-a.lastDeath<=300)g.stop('五分钟内战败两次 · 请调低难度')
+  else{
+    a.lastDeath=g.time
+    return true
+  }
+  return false
+}
+
+const inside=(g,p)=>g.mode==='secret'||dist(g.auto.anchor,p)<=(g.p.config.radius??30)
+const hostile=(g,e)=>e.hp>0&&!e.returning&&!e.dummy&&e.windup?.kind!=='burrow'&&
+  inside(g,e)&&!g.safe(e)&&!(g.auto.skipped.get(e)>g.time)
+const danger=(g,p)=>g.hazards.some(h=>h.until>g.time&&inHazard(h,p))
+const allowed=(g,a,b)=>inside(g,b)&&!g.auto.bosses.some(e=>segmentDistance(e.x,e.y,a,b)<=12)
+const safeLanding=(g,p)=>allowed(g,g.hero,p)&&!danger(g,p)&&g.straight(g.hero,p)
+
+// 只沿已验证的路段行走。可透过水面看见目标，并不意味着能在圈内抵达。
+function routeTo(g,target){
+  const points=g.path(g.hero,target,12000)
+  if(!points?.length)return null
+  let from=g.hero
+  for(const p of points){
+    if(!allowed(g,from,p))return null
+    from=p
+  }
+  return {target,points,best:length(g.hero,points),progress:g.time,retries:0}
+}
+function nearestRoute(g){
+  const h=g.hero
+  const candidates=g.enemies.filter(e=>hostile(g,e)&&(g.mode==='secret'||g.visible(h,e)))
+    .sort((a,b)=>dist(h,a)-dist(h,b))
+  let best
+  for(const e of candidates){
+    if(best&&dist(h,e)>=best.best)break
+    const route=routeTo(g,e)
+    if(!route)g.auto.skipped.set(e,g.time+3)
+    else if(!best||route.best<best.best)best=route
+  }
+  return best
+}
+function returnRoute(g){
+  const {auto:a}=g
+  if(a.retryAt>g.time)return
+  const route=routeTo(g,a.anchor)
+  if(route){
+    a.retryAt=a.blockedAt=0
+    return route
+  }
+  // 冰墙可能刚好截断归路。给临时地形留出消融时间，避免每帧跑寻路。
+  if(!a.blockedAt)a.blockedAt=g.time
+  if(g.time-a.blockedAt>=6)g.stop('归路受阻 · 无法返回挂机点')
+  else a.retryAt=g.time+3
+}
+function chooseRoute(g){
+  const {hero:h,auto:a}=g
+  const t=a.route?.target
+  if(t&&t!==a.anchor&&(!g.enemies.includes(t)||!hostile(g,t)))a.route=null
+  if(t===a.anchor&&dist(h,t)<.05)a.route=null
+  if(!inside(g,h)&&t!==a.anchor)a.route=null
+  if(!a.route){
+    if(inside(g,h))a.route=nearestRoute(g)
+    if(a.route)a.retryAt=a.blockedAt=0
+    if(!a.route&&g.mode==='field'&&dist(h,a.anchor)>.05)a.route=returnRoute(g)
+  }
+  const r=a.route
+  if(!r)return
+  const {target,points}=r
+  const changed=dist(points.at(-1),target)>1||!g.straight(h,points[0])||!allowed(g,h,points[0])
+  if(changed){
+    const next=routeTo(g,target)
+    if(!next){
+      a.skipped.set(target,g.time+3)
+      a.route=null
+      return
+    }
+    r.points=next.points
+  }
+  return r
+}
+function advance(g,route,step){
+  const {auto:a,hero:h}=g
+  if(h.rootUntil>g.time)return
+  const {points,target}=route
+  while(points.length>1&&dist(h,points[0])<.001)points.shift()
+  const p=points.length===1&&g.straight(h,target)?target:points[0]
+  if(!allowed(g,h,p))return
+  const next=offset(h,angle(h,p),Math.min(step,dist(h,p)))
+  if(!danger(g,next))g.seek(h,p,step)
+  // 以剩余路程判进展。绕墙时直线距离可能暂时增加。
+  const left=length(h,points)
+  if(left<route.best-.05){
+    route.best=left
+    route.progress=g.time
+    route.retries=0
+  }else if(g.time-route.progress>=3){
+    if(!route.retries){
+      a.route=routeTo(g,target)
+      if(a.route){a.route.retries=1;return}
+    }
+    if(target===a.anchor)g.stop('无法返回挂机点')
+    else a.skipped.set(target,g.time+8)
+    a.route=null
+  }
+}
+
+function perform(g,id,p){
+  const ok=id==='dodge'?dodge(g,p):id==='basic'?basic(g,p):cast(g,id,p)
+  if(ok)g.sound?.(id==='dodge'?'dodge':id==='basic'?'swing':id[0]==='t'?'thunder':'qiSlash')
+  return ok
+}
+
+// 按实际闪避距离查落点，不能借踏风越界，也不能从一道预警滚进另一道。
+function escape(g,step){
+  const h=g.hero
+  const dir=angle(h,g.auto.anchor)
+  const options=[]
+  for(let i=0;i<16;i++){
+    const theta=dir+i*Math.PI/8
+    const end=offset(h,theta,2.96)
+    if(safeLanding(g,end)&&!(h.rootUntil>g.time)&&!remaining(g,'dodge'))return perform(g,'dodge',end)
+    options.push(theta)
+  }
+  const build=g.p.builds[g.p.school]
+  if(build.slots.includes('t8')&&!remaining(g,'t8')){
+    for(const theta of options){
+      const p=offset(h,theta,4.9)
+      if(safeLanding(g,p)&&perform(g,'t8',p))return true
+    }
+  }
+  if(build.slots.includes('s8')&&!remaining(g,'s8')){
+    const m=(h.marks||[]).filter(m=>m.until>g.time&&dist(h,m)>.05&&g.straight(h,m))
+      .sort((a,b)=>dist(h,a)-dist(h,b))[0]
+    if(m&&safeLanding(g,m)&&perform(g,'s8',m))return true
+  }
+  if(h.rootUntil>g.time)return false
+  for(const r of [.6,1.2,2,3.5,5,8,12]){
+    for(const theta of options){
+      const p=offset(h,theta,r)
+      if(safeLanding(g,p)&&g.seek(h,p,step))return true
+    }
+  }
+  return false
+}
+
+function recall(g,enemies,windup){
+  const hits=new Set()
+  let expires=false
+  for(const m of g.hero.marks||[]){
+    if(m.until<=g.time+windup||!g.visible(g.hero,m))continue
+    for(const e of along(g,m,g.hero,.64))if(enemies.includes(e)){
+      hits.add(e)
+      if(m.until-g.time<1)expires=true
+    }
+  }
+  return hits.size>=2||expires
+}
+function aim(g,s,targets){
+  const {id,range}=s,h=g.hero
+  if(id==='s1')return recall(g,targets,s.windup)&&targets[0]
+  const near=targets.filter(e=>dist(h,e)<=range)
+  if(!near.length)return
+  if(id==='t2'){
+    const charged=near.filter(e=>e.shock&&e.shockUntil>g.time+s.windup)
+    return (charged.length>=3||charged.some(e=>(e.elite||e.boss)&&e.shock>=3))&&charged[0]
+  }
+  if(id==='s6'){
+    // 飞燕绕过中线。将准星偏到一侧，让一翼扫过敌人脚下。
+    for(const e of near){
+      const d=dist(h,e),turn=Math.atan2(2.1*Math.sin(Math.PI*d/range),d)
+      for(const side of [-1,1]){
+        const p=offset(h,angle(h,e)+side*turn,d)
+        if(g.visible(h,p))return p
+      }
+    }
+    return
+  }
+  if(['s2','s4','s5','s7','s10'].includes(id)){
+    const direct=near.filter(e=>g.straight(h,e)&&(id!=='s10'||safeLanding(g,offset(h,angle(h,e),range)))&&
+      (id!=='s4'||!danger(g,offset(h,angle(h,e),Math.max(0,dist(h,e)-.88)))))
+    return (id==='s7'&&direct.find(e=>e.windup))||direct[0]
+  }
+  if(s.type==='单体')return near.find(e=>e.windup)||near[0]
+  let best,score=-1
+  for(const e of near){
+    const n=id==='s0'?along(g,h,offset(h,angle(h,e),range),.84).length:
+      targets.filter(t=>dist(t,e)<=(id==='t0'?4:3)&&g.visible(t,e)).length
+    if(n>score){best=e;score=n}
+  }
+  return best
+}
+function attack(g,route){
+  const {hero:h,p}=g
+  // 最远的主动攻击是雷龙；有剑印时还要检查更远的归剑沿途。
+  const reach=(h.marks||[]).reduce((r,m)=>Math.max(r,dist(h,m)+1),skill('t10').range)
+  const targets=g.enemies.filter(e=>hostile(g,e)&&dist(h,e)<=reach&&g.visible(h,e)&&
+    (e===route.target||g.straight(h,e)&&allowed(g,h,e))).sort((a,b)=>dist(h,a)-dist(h,b))
+  if(!targets.length)return false
+  const build=p.builds[p.school]
+  const group=targets.length>=3&&dist(h,targets[2])<=skill('t10').range
+  const preset=build.priority.every((slot,i)=>slot===i)
+  const skills=build.priority.map(i=>skill(build.slots[i])).filter(s=>
+    s&&['群攻','单体'].includes(s.type)&&!remaining(g,s.id))
+  // 优先打断蓄力。默认群战先控场，玩家调序后同类招式严格按新顺序选。
+  const rank=s=>{
+    if((s.id==='s7'||s.id==='t4')&&targets.some(e=>e.windup&&dist(h,e)<=s.range))return 0
+    if(group&&preset&&(s.id==='s5'||s.id==='t5'))return 1
+    return s.type===(group?'群攻':'单体')?2:3
+  }
+  skills.sort((a,b)=>rank(a)-rank(b))
+  for(const s of skills){
+    const q=aim(g,s,targets)
+    if(q&&perform(g,s.id,q))return true
+  }
+  const target=targets.find(e=>dist(h,e)<=2.15&&g.straight(h,e))
+  return !!target&&perform(g,'basic',target)
+}
+
+export function tickAuto(g,dt){
+  const {hero:h,p,auto:a}=g
+  if(!a?.active||h.hp<=0||g.secret?.resting||g.secret?.delay>g.time)return
+  if(g.mode==='field'&&!p.potions&&h.hp<h.maxHp*.25){
+    g.stop('伤药用尽 · 回安全点调息')
+    g.retreat()
+    return
+  }
+  const avoid=g.mode==='field'&&p.config.avoidBoss!==false
+  if(a.avoid!==avoid||a.radius!==p.config.radius){
+    a.avoid=avoid
+    a.radius=p.config.radius
+    a.skipped=new WeakMap()
+    a.route=null
+    a.retryAt=a.blockedAt=0
+  }
+  a.bosses=avoid?g.enemies.filter(e=>e.boss&&e.hp>0):[]
+  if(a.bosses.some(e=>!e.returning&&(e.aggro||dist(h,e)<=12&&g.visible(h,e)))&&!g.safe(h)){
+    g.stop('已遇野外首领 · 回安全点避让')
+    g.retreat()
+    return
+  }
+  if(h.hp*100<h.maxHp*(p.config.threshold??45)&&p.potions&&!(h.drinkUntil>g.time))g.drink()
+  if(h.freezeUntil>g.time||h.busyUntil>g.time)return
+  const step=dt*speed*(h.slowUntil>g.time?.5:1)
+  const threatened=danger(g,h)
+  if(threatened&&escape(g,step))return
+  if((threatened||h.hp<h.maxHp*.65&&g.enemies.some(e=>e.aggro&&e.hp>0))&&
+    !(h.shieldUntil>g.time&&h.shield>0)&&perform(g,p.school==='sword'?'s3':'t3',h))return
+  const route=chooseRoute(g)
+  if(!route)return
+  if(route.target!==a.anchor&&!g.safe(h)&&attack(g,route)){
+    route.progress=g.time
+    return
+  }
+  advance(g,route,step)
+}

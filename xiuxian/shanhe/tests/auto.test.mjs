@@ -1,0 +1,438 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {autoDeath,startAuto,stopAuto,tickAuto} from '../auto.mjs'
+import {createGame,manual,startSecret,step,toggleAuto} from '../game.mjs'
+import {makeEnemy} from '../bestiary.mjs'
+import {makeBuilds} from '../skills.mjs'
+import {remaining,tickSpells} from '../spells.mjs'
+import {newProfile} from '../profile.mjs'
+import {dist,flood,raster,rect,WATER} from '../path.mjs'
+import {inHazard} from '../monsters.mjs'
+import {location,rng} from '../world.mjs'
+
+// 小地图固定怪物站位，保留游戏里的寻路、碰撞、施法、伤害与掉落。
+function arena(school='sword',level=1){
+  const p=newProfile()
+  Object.assign(p,{school,level,builds:makeBuilds(level)})
+  const g=createGame(p,rng(57))
+  g.map={mode:'field',width:128,height:128,max:15,pois:[],cities:[],camps:[],
+    settlements:[{id:'village',name:'听雷渡',x:10,y:10,r:8}]}
+  raster(g.map)
+  Object.assign(g.hero,{x:60,y:60,hp:g.hero.maxHp})
+  return g
+}
+function enemy(g,x,y=0,kind='wolf'){
+  const e=makeEnemy(kind,'e'+g.enemies.length,{x:60+x,y:60+y},g.p.level)
+  g.enemies.push(e)
+  return e
+}
+function run(g,seconds){
+  for(let i=0;i<Math.round(seconds*30);i++){
+    g.time+=1/30
+    g.hero.moving=false
+    tickSpells(g,1/30)
+    tickAuto(g,1/30)
+  }
+}
+const hits=(g,source)=>g.effects.filter(f=>f.kind==='hit'&&f.source===source)
+
+for(const [school,group,single] of [['sword','s0','s4'],['thunder','t0','t4']]){
+  test(school+' 三怪先群攻，前摇完成后才命中',()=>{
+    const g=arena(school,3)
+    for(const x of [3,4,5])enemy(g,x)
+    startAuto(g)
+    run(g,.1)
+    assert.ok(remaining(g,group)>0)
+    assert.equal(hits(g,group).length,0)
+    run(g,.24)
+    assert.equal(hits(g,group).length,3)
+    assert.equal(remaining(g,single),0)
+  })
+  test(school+' 单体优先点杀，当前动作未完不追加施法',()=>{
+    const g=arena(school,3)
+    enemy(g,4)
+    startAuto(g)
+    run(g,.3)
+    assert.equal(hits(g,single).length,1)
+    assert.equal(remaining(g,group),0)
+  })
+  test(school+' 远程目标接近到射程才用招',()=>{
+    const g=arena(school)
+    enemy(g,12)
+    startAuto(g)
+    run(g,1)
+    assert.equal(remaining(g,group),0)
+    assert.ok(Math.abs(g.hero.x-63.46)<.001)
+    run(g,1)
+    assert.equal(hits(g,group).length,1)
+    assert.ok(g.hero.x<66)
+  })
+}
+
+test('按当前流派已装招式和优先级选阵心，选敌密集处而非近处孤怪',()=>{
+  const g=arena('thunder',5)
+  g.p.builds.thunder.priority=[2,1,0,3,4,5]
+  const solo=enemy(g,-2)
+  for(const y of [-2,0,2])enemy(g,6,y)
+  startAuto(g)
+  run(g,.4)
+  assert.equal(hits(g,'t1').length,3)
+  assert.equal(solo.hp,solo.maxHp)
+  assert.equal(remaining(g,'t0'),0)
+})
+
+test('满配群战默认优先控场，明确调序后尊重同类招式顺序',()=>{
+  for(const custom of [false,true]){
+    const g=arena('sword',5)
+    if(custom)g.p.builds.sword.priority=[2,1,5,3,4,0]
+    for(const y of [-1,0,1])enemy(g,2,y)
+    startAuto(g)
+    run(g,.35)
+    assert.equal(hits(g,custom?'s2':'s5').length,3)
+  }
+})
+
+test('飞燕双回沿弧线对准目标，不能把敌人放在双剑之间',()=>{
+  const g=arena('sword',8)
+  g.p.builds.sword.slots=['s6',null,null,null,null,null]
+  const target=enemy(g,4)
+  startAuto(g)
+  run(g,1.3)
+  assert.ok(target.hp<target.maxHp)
+  assert.ok(hits(g,'s6').length>0)
+})
+
+test('点破山打断身前正在召援的精英，不误打更近的杂兵',()=>{
+  const g=arena('sword',12)
+  g.p.builds.sword.slots[4]='s7'
+  const front=enemy(g,1),whistler=enemy(g,2,0,'handler')
+  whistler.windup={kind:'whistle',until:1}
+  startAuto(g)
+  run(g,.3)
+  assert.ok(whistler.stunUntil>g.time)
+  assert.equal(front.hp,front.maxHp)
+})
+
+test('归剑等到回程穿两人，或只命中一人但剑印将消失',()=>{
+  for(const until of [8,.8]){
+    const g=arena()
+    g.p.builds.sword.slots=['s1',null,null,null,null,null]
+    g.hero.marks.push({x:67,y:60,until})
+    enemy(g,5)
+    startAuto(g)
+    run(g,.2)
+    if(until===8){
+      assert.equal(remaining(g,'s1'),0)
+      enemy(g,6)
+      run(g,.2)
+      assert.equal(hits(g,'s1').length,2)
+    }else assert.equal(hits(g,'s1').length,1)
+    assert.equal(g.hero.marks.length,0)
+  }
+})
+
+test('回收远处有效剑印，先检查回程实际能穿到的目标',()=>{
+  const g=arena()
+  g.hero.marks.push({x:81,y:60,until:4})
+  enemy(g,13)
+  enemy(g,18)
+  startAuto(g)
+  run(g,.25)
+  assert.equal(hits(g,'s1').length,2)
+})
+
+test('引爆等待三名感电者或三层精英，没有资源就普攻',()=>{
+  for(const elite of [false,true]){
+    const g=arena('thunder')
+    g.p.builds.thunder.slots=['t2',null,null,null,null,null]
+    const front=enemy(g,1.5,0,elite?'handler':'wolf')
+    startAuto(g)
+    run(g,.3)
+    assert.equal(hits(g,'basic').length,1)
+    assert.equal(remaining(g,'t2'),0)
+    Object.assign(front,{shock:elite?3:1,shockUntil:6})
+    if(!elite)for(const y of [-1,1])Object.assign(enemy(g,2,y),{shock:1,shockUntil:6})
+    run(g,.4)
+    assert.ok(hits(g,'t2').length)
+    assert.equal(front.shock,0)
+  }
+})
+
+test('受击危险先避让，安全掩体与无害预警不会阻挡输出',()=>{
+  for(const flags of [{},{harmless:true},{safe:true}]){
+    const g=arena()
+    enemy(g,3)
+    const hazard={x:60,y:60,radius:1.4,warning:true,until:.6,...flags}
+    g.hazards=[hazard]
+    startAuto(g)
+    run(g,.27)
+    if(flags.harmless||flags.safe)assert.equal(hits(g,'s0').length,1)
+    else{
+      assert.ok(!inHazard(hazard,g.hero))
+      assert.equal(remaining(g,'s0'),0)
+      run(g,.4)
+      assert.equal(hits(g,'s0').length,1)
+    }
+  }
+})
+
+test('定身无法避险时先用已装护盾，冰冻时不能出招',()=>{
+  const g=arena()
+  g.hero.freezeUntil=.5
+  g.hero.rootUntil=2
+  g.hazards=[{x:60,y:60,radius:2,warning:true,until:1}]
+  enemy(g,2)
+  startAuto(g)
+  run(g,.4)
+  assert.equal(g.hero.shield,0)
+  assert.equal(remaining(g,'s0'),0)
+  run(g,.2)
+  assert.ok(g.hero.shield>0)
+  assert.equal(remaining(g,'s0'),0)
+})
+
+test('默认低于 45% 才喝药，可调阈值，间隔五秒且药耗只记一次',()=>{
+  const g=arena()
+  g.hero.hp=45
+  startAuto(g)
+  run(g,.1)
+  assert.equal(g.p.potions,2)
+  g.hero.hp=44
+  run(g,.1)
+  assert.ok(g.hero.hp>44)
+  assert.equal(g.p.potions,1)
+  assert.equal(g.auto.potions,1)
+  g.hero.hp=55
+  g.p.config.threshold=60
+  run(g,4.8)
+  assert.equal(g.p.potions,1)
+  run(g,.25)
+  assert.equal(g.p.potions,0)
+  assert.equal(g.auto.potions,2)
+})
+
+test('野外无药低于四分之一血时回安全点停挂，秘境不撤离',()=>{
+  for(const mode of ['field','secret']){
+    const g=arena()
+    g.mode=mode
+    g.p.potions=0
+    g.hero.hp=25
+    startAuto(g)
+    run(g,.1)
+    assert.ok(g.auto.active)
+    g.hero.hp=24
+    run(g,.1)
+    if(mode==='secret')assert.ok(g.auto.active&&!g.safe(g.hero))
+    else{
+      assert.ok(!g.auto.active&&g.safe(g.hero))
+      assert.match(g.auto.reason,/药/)
+    }
+  }
+})
+
+test('看得见的隔水孤岛没有可走路线，跳过无效目标与隔墙目标',()=>{
+  const g=arena('thunder')
+  rect(g.map,62,64,1,128,WATER)
+  rect(g.map,60,58,3,1)
+  const island=enemy(g,3), hidden=enemy(g,0,-4), valid=enemy(g,-5)
+  const dummy=enemy(g,0,1), back=enemy(g,1,0)
+  dummy.dummy=true
+  back.returning=true
+  assert.ok(g.visible(g.hero,island)&&!g.path(g.hero,island))
+  assert.ok(!g.visible(g.hero,hidden))
+  startAuto(g)
+  run(g,.34)
+  assert.ok(valid.hp<valid.maxHp)
+  for(const e of [island,hidden,dummy,back])assert.equal(e.hp,e.maxHp)
+})
+
+test('安全区内不会空耗技能，走出边界后再打',()=>{
+  const g=arena()
+  g.map.settlements.push({x:60,y:60,r:3})
+  const e=enemy(g,6)
+  startAuto(g)
+  run(g,.5)
+  assert.equal(remaining(g,'s0'),0)
+  run(g,.8)
+  assert.ok(e.hp<e.maxHp)
+})
+
+test('按沿路距离找最近怪，不能沿小路绕到挂机圈外',()=>{
+  const g=arena()
+  g.p.config.radius=15
+  rect(g.map,62,60,1,40,WATER)
+  enemy(g,4)
+  const near=enemy(g,-10)
+  startAuto(g)
+  run(g,1.2)
+  assert.ok(near.hp<near.maxHp)
+})
+
+test('三秒未接近重算，再次受阻后暂时跳过，稍后能重试',()=>{
+  const g=arena()
+  const left=enemy(g,-12), right=enemy(g,14)
+  const move=g.move,path=g.path
+  let replanned=false
+  g.path=(a,b,...args)=>{
+    if(g.time>=3&&g.time<4&&b.x===left.x)replanned=true
+    return path(a,b,...args)
+  }
+  g.move=(a,dx,dy)=>dx>=0&&move(a,dx,dy)
+  startAuto(g)
+  run(g,5.9)
+  assert.equal(g.hero.x,60)
+  assert.ok(replanned)
+  run(g,1)
+  assert.ok(g.hero.x>60)
+  right.hp=0
+  g.move=move
+  run(g,20)
+  assert.ok(left.hp<left.maxHp)
+})
+
+test('回程临时断路可恢复，六秒仍断路就停挂，不会每帧重算',()=>{
+  for(const reopen of [false,true]){
+    const g=arena(),target=enemy(g,14)
+    startAuto(g)
+    run(g,1.5)
+    target.hp=0
+    rect(g.map,62,64,1,128)
+    g.map.connected=flood(g.map,g.hero)
+    const path=g.path
+    let searches=0
+    g.path=(...args)=>{searches++;return path(...args)}
+    run(g,2)
+    assert.ok(g.auto.active)
+    if(reopen){
+      rect(g.map,62,64,1,128,0)
+      g.map.connected=flood(g.map,g.hero)
+    }
+    run(g,5)
+    assert.ok(searches<=4)
+    if(reopen)assert.ok(g.auto.active&&dist(g.hero,g.auto.anchor)<.1)
+    else{
+      assert.ok(!g.auto.active)
+      assert.match(g.auto.reason,/返|路/)
+    }
+  }
+})
+
+test('以开启点为中心追击，目标越界后返回原处等刷新',()=>{
+  for(const radius of [15,30,50]){
+    const g=arena()
+    g.p.config.radius=radius
+    const e=enemy(g,radius-.1)
+    startAuto(g)
+    run(g,1)
+    assert.ok(g.hero.x>63)
+    e.x=60+radius+.1
+    run(g,2)
+    assert.ok(dist(g.hero,{x:60,y:60})<.1)
+    assert.equal(e.hp,e.maxHp)
+    assert.ok(g.auto.active)
+    enemy(g,-3)
+    run(g,.8)
+    assert.equal(hits(g,'s0').length,1)
+  }
+})
+
+test('默认避开野外首领领地，可主动挑战，不回避秘境守关兽',()=>{
+  for(const mode of ['field','secret']){
+    const g=arena()
+    g.mode=mode
+    const boss=enemy(g,14,0,'horn')
+    const companion=mode==='field'&&enemy(g,13)
+    startAuto(g)
+    run(g,3)
+    if(mode==='field'){
+      assert.ok(g.hero.x<=62)
+      assert.equal(boss.hp,boss.maxHp)
+      assert.equal(companion.hp,companion.maxHp)
+      g.p.config.avoidBoss=false
+      run(g,6)
+      assert.equal(companion.hp,0)
+    }
+    assert.ok(boss.hp<boss.maxHp)
+  }
+})
+
+test('野外突然进入首领警戒区时安全停挂，不能留在原地挨打',()=>{
+  const g=arena()
+  startAuto(g)
+  run(g,.5)
+  enemy(g,6,0,'horn')
+  run(g,.2)
+  assert.ok(!g.auto.active)
+  assert.ok(g.safe(g.hero))
+  assert.match(g.auto.reason,/首领/)
+})
+
+test('解除首领避让后立即重新选路，无需等待原目标冷却',()=>{
+  const g=arena()
+  enemy(g,14,0,'horn')
+  startAuto(g)
+  run(g,.4)
+  assert.equal(g.hero.x,60)
+  g.p.config.avoidBoss=false
+  run(g,.4)
+  assert.ok(g.hero.x>61)
+})
+
+test('问心台、教学、奇遇、待收回暂存和死亡期间不能开启',()=>{
+  const g=arena()
+  for(const state of [{mode:'trial'},{lesson:{}},{event:{}},{hero:{hp:0}},{p:{...g.p,overflow:[{}]}}]){
+    assert.equal(startAuto({...g,...state}),false)
+  }
+})
+
+test('挂机统计随真实击杀入账，手动接管后结算不变，重开从零记',()=>{
+  const g=arena()
+  enemy(g,2).hp=1
+  assert.ok(toggleAuto(g))
+  run(g,.5)
+  assert.equal(g.auto.kills,1)
+  assert.ok(g.auto.xp>0)
+  assert.equal(g.auto.xp,g.p.xp)
+  assert.ok(manual(g,'walk',{x:59,y:60}))
+  assert.ok(!g.auto.active)
+  assert.match(g.auto.reason,/接管/)
+  assert.ok(Math.abs(g.auto.duration-.5)<.001)
+  run(g,2)
+  stopAuto(g,'重复停止')
+  assert.equal(g.auto.kills,1)
+  assert.match(g.auto.reason,/接管/)
+  assert.ok(toggleAuto(g))
+  assert.equal(g.auto.kills,0)
+  assert.equal(g.auto.xp,0)
+  assert.deepEqual(g.auto.grades,[0,0,0,0,0,0])
+  assert.equal(g.auto.stopAfterRound,false)
+})
+
+test('秘境战败按仿真时钟滑动五分钟，连续两次停挂，野外首次即停',()=>{
+  const g=arena()
+  startAuto(g)
+  assert.equal(autoDeath(g),false)
+  assert.ok(!g.auto.active)
+  g.mode='secret'
+  startAuto(g)
+  assert.equal(autoDeath(g),true)
+  g.time=301
+  assert.equal(autoDeath(g),true)
+  g.time=599
+  assert.equal(autoDeath(g),false)
+  assert.ok(!g.auto.active)
+  assert.match(g.auto.reason,/降低|调低/)
+})
+
+for(const school of ['sword','thunder'])test(school+' 聚灵谷真实战斗连续换波且自动入账',()=>{
+  const g=createGame(newProfile(),rng(92))
+  g.p.school=school
+  const {x,y}=location(g.map,'gu')
+  Object.assign(g.hero,{x,y})
+  assert.ok(startSecret(g,0))
+  assert.ok(toggleAuto(g))
+  step(g,60)
+  assert.ok(g.auto.active)
+  assert.ok(g.secret.wave>=2||g.secret.round>=2)
+  assert.ok(g.auto.kills>=10&&g.auto.xp>0)
+})
