@@ -1,3 +1,5 @@
+import {practiceSweep} from './training.mjs'
+import {save,load} from './save.mjs'
 import {createView} from './view.mjs'
 import {terrain,position,maps} from './terrain.mjs'
 import {point,move,angle,distance} from './nav.mjs'
@@ -23,8 +25,11 @@ const w={hero,enemies:[],npcs:[],places:[],timeMs:0,paused:false,path:[],fx:[],
   chapter:{accepted:false,rescued:false,qi:false,wind:false,thunder:false,returned:false},
   inventory:[],pendingSword:null,equipment:{tassel:null,sword:null},defeated:[],
   marks:[],waves:[],recallCd:0,training:false}
-let view,input,last,bank=0,footAt=0
-function persist(){}
+let view,input,last,bank=0,footAt=0,hammerAt=1100
+function persist(){
+  try{save(w,localStorage)}
+  catch(err){notify(err.message,6000)}
+}
 function pause(){
   input.reset();w.paused=true
 }
@@ -40,7 +45,7 @@ async function enter(zone,at=maps[zone][1]){
   w.zone=zone;w.mesh=terrain(zone);w.path=[];w.fx=[];w.click=null
   w.marks=[];w.waves=[];w.training=false;w.echoReady=false
   w.recallCd=0;w.practice=false
-  Object.assign(hero,{pos:position(zone,at),moving:false,action:null,hitStop:0,dodgeCd:0})
+  Object.assign(hero,{pos:position(zone,at??maps[zone][1]),moving:false,action:null,hitStop:0,dodgeCd:0})
   hero.prev=hero.pos
   populate(w)
   paint(1);loading.hidden=true;w.loading=false
@@ -65,6 +70,7 @@ function events(list){
     if(e.kind==='roar')notify('雷波将至 · 退到西侧高台',2000)
     if(['hit','hurt','evade','flight','dodge'].includes(e.kind))
       w.fx.push({...e,start:w.timeMs,life:e.kind==='flight'?480:405})
+    if(w.training&&e.kind==='hit')sound('hammer')
     if(e.kind==='kill'){
       const has=w.chapter.thunder
       if(e.target.kind==='boss'){
@@ -83,12 +89,17 @@ function events(list){
 }
 function tick(dt){
   w.timeMs+=dt
+  if(w.timeMs>=hammerAt&&!w.chapter.rescued){
+    sound('hammer',w.zone==='village'?-0.65:.65)
+    hammerAt=w.timeMs+6300
+  }
   const cmd=input.read()
   if(w.loading||w.paused)return
   for(const a of [hero,...w.enemies]){a.prev=a.pos;a.moving=false}
   if(!hero.action)walk(dt,cmd.dir)
   if(hero.action==='Cast'&&(hero.animMs+=dt)>=600)hero.action=null
   const list=stepCombat(w,cmd,dt)
+  if(w.practice)list.push(...practiceSweep(w,dt))
   if(w.zone==='pool'&&!w.cleared&&w.enemies.some(e=>e.kind==='boss'&&e.hp>0))
     list.push(...stepBoss(w,dt))
   stepMarks(w,list,dt)
@@ -171,20 +182,22 @@ function act(key){
         modal('陆铁匠','阿绫去修桥，一夜未归。方才河那边响了两声锤，第三声却让雷截断了。青舟，替我去瞧瞧吧。',[['accept','收下伤药，过桥寻人'],['close','稍后再去']],'村 口 · 断 锤 声')
       }else{
         if(w.pendingSword&&collect(w))notify('铁匠已将遗落的古剑交还')
-        if(w.cleared){change('return');populate(w)}
+        if(w.cleared){change('return');w.practice=false;populate(w)}
         modal('陆铁匠',w.cleared?'丫头回家了，桥也修好了。潭底的剑沾了雷气，拿到院里试试看。':'过了石桥往银杏岭去。山上有人吹哨唤狼，走水磨那条路也能到剑坊。',[['rest','歇脚补药'],...(w.cleared?[[ 'again','再战沉剑潭']]:[]),['close','告辞']])
       }
       return
     case 'accept':change('accept');close();sound('heal');input.seek(targets.find(o=>o.id==='bridge'));return
     case 'rest':change('rest');close();notify('已休整 · 气血恢复');return
     case 'chest':change('wind');w.places=w.places.filter(p=>p.id!=='chest');notify('拾得回风穗 · 闪过攻击即可留印');return
+    case 'hearth':change('rest');notify('炉边小憩 · 气血恢复');return
+    case 'lingHome':modal('阿绫','你听，渡口又响起了三声锤。第一声打铁，第二声定形，第三声，送你去更远的地方。',[['close','后会有期']],'听 雷 渡 · 桥 已 修 好');return
     case 'ling':
       if(!ch.qi){
         change('rescue')
         modal('阿绫','我被雷封住了去路。你剑穗上的纹路，倒和师父的剑诀一模一样。按住第一具木桩连出三剑，等剑印浮起，按右键将它收回。',[['train','试着引气'],['close','稍后再试']],'铸 剑 坊 · 一 息 归 元')
       }else modal('阿绫','闸门开了。雷角兽刨地时，借石柱挡住它。若见潭水泛白，就往西侧高台退。',[['rest','歇脚补药'],['close','告辞']])
       return
-    case 'train':close();training(false);return
+    case 'train':close();training(false);sound('hammer');return
     case 'practice':training(true);notify('按住木桩练剑 · 打开行囊可切换装备');return
   }
 }
@@ -208,7 +221,18 @@ function frame(now){
 async function start(){
   view=await createView(canvas)
   input=controls(w,view,canvas,act);initHud(act)
-  await enter('village')
+  let message=''
+  try{
+    const restored=load(localStorage)
+    if(restored){
+      const {hp,...progress}=restored
+      Object.assign(w,progress)
+      hero.hp=hp>0?Math.min(hp,hero.maxHp):hero.maxHp
+      message='已续上次行程 · '+maps[w.checkpoint][0]
+    }
+  }catch(e){message=e.message}
+  await enter(w.checkpoint)
+  if(message)notify(message,4500)
   if(test)window.__test={ready:true,go:enter,screen:view.screen,spawn:()=>position(w.zone,maps[w.zone][1]),
     water:()=>view.screen(point(16,35)),target:()=>position('bridge',[30,50]),
     snapshot:()=>({...w,mesh:undefined,fx:undefined}),act,

@@ -20,6 +20,7 @@ export function populate(w){
     place('smith','陆铁匠',28,37,'npc')
     road('bridge',78,20)
     if(ch.qi)road('forge',51,77,[26,71],'后山小径')
+    if(w.cleared)place('lingHome','阿绫',35,36,'npc')
     if(ch.returned)place('practice','试剑坪',64,55,'spot')
   }else if(zone==='bridge'){
     road('village',10,70,[66,32])
@@ -39,7 +40,8 @@ export function populate(w){
   }else if(zone==='forge'){
     road('fork',9,52,[48,37])
     road('mill',31,75,[81,48])
-    place('ling','阿绫',48,36,'npc')
+    if(!w.cleared)place('ling','阿绫',48,36,'npc')
+    else place('hearth','铸剑炉',48,36,'spot')
     if(ch.qi){
       road('pool',91,44)
       road('village',64,76,[47,64],'小径回村')

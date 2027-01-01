@@ -39,6 +39,26 @@ export function overlay(w,view){
   for(const [u,v] of ({village:[[21,20],[14,18],[37,9],[66,14]],bridge:[[66,8]],forge:[[55,15],[30,10],[74,10]],pool:[[15,32],[91,80]]}[w.zone]||[])){
     glow(...s(point(u,v)),S*(1.3+.1*Math.sin(t*.008+u)),'#ffb63479')
   }
+  // Moving ripples on the pool. Track the wakes independently of camera motion.
+  if(w.zone==='pool'){
+    for(const a of [w.hero,...w.enemies])if(a.pos[0]>11){
+      const [x,y]=s(a.pos)
+      const phase=(t%1200)/1200
+      g.globalAlpha=.65*(1-phase)
+      ring(x,y,(.42+phase*1.45)*S,'#9ad7e8',1.5)
+      g.globalAlpha=1
+      if(a.moving){
+        for(let j=0;j<11;j++){
+          const k=(t*.003+j/11)%1
+          const side=j%2===0?-1:1
+          const dx=(Math.cos(a.dir)*side-Math.sin(a.dir))*k*S
+          const dy=(Math.sin(a.dir)*side+Math.cos(a.dir))*k*S*ratio
+          g.fillStyle='#dcf7febe'
+          g.fillRect(x+dx,y-dy-S*k*(1-k)*1.5,2,3)
+        }
+      }
+    }
+  }
   if(w.click&&t-w.click.time<480){
     const k=(t-w.click.time)/480
     g.globalAlpha=1-k;ring(...s(w.click.pos),S*(.23+k*.5),'#ffe19b');g.globalAlpha=1
@@ -51,6 +71,13 @@ export function overlay(w,view){
     const col=o.kind==='exit'?'#ffe19a':'#ffeec6'
     o.labelXY=[a,b-3]
     g.globalAlpha=arrow?.85:1
+    if(o.id==='loot'&&!arrow){
+      const [u,v]=s(o.pos)
+      const col=w.pendingSword?.echo&&w.pendingSword?.pierce?'#ffad24':'#d4aeff'
+      glow(u,v-20,54,col+'99')
+      path([[u,v],[u,v-100]],col+'66',8)
+      path([[u,v],[u,v-90]],col,1.8)
+    }
     if(!arrow&&o.kind!=='npc'){
       ring(...s(o.pos),S*(.48+.035*Math.sin(t*.004)),col,1)
       glow(...s(o.pos),S*.5,'#ffdb824f')
@@ -69,6 +96,23 @@ export function overlay(w,view){
       g.fillStyle='#1b100e';g.fillRect(x-23,y0-3,46,6)
       g.fillStyle='#d83c22';g.fillRect(x-22,y0-2,44*e.hp/e.maxHp,4)
       if(e.kind==='handler')label('驭狼人',x,y0-8,'#ffbe87',14)
+    }
+    if(boss){
+      // Two cold discharges connect the antlers and trace the lightning windup.
+      const a=e.dir
+      const X=x+Math.sin(a)*S*1.45,Y=y+ratio*Math.cos(a)*S*1.45-2.18*S
+      const charge=e.action==='Windup'||e.action==='Roar'
+      for(const side of [-1,1]){
+        const bolt=[]
+        for(let j=0;j<=10;j++){
+          const p=j/10, d=Math.sin(j*12.3+Math.floor(t*.017))*p
+          bolt.push([X+side*S*(.36+p*.65)*Math.cos(a)+d*12,
+            Y-side*ratio*S*(.36+p*.65)*Math.sin(a)-p*S*(charge?1.4:.62)+d*11])
+        }
+        path(bolt,'#7cb3ff66',5)
+        path(bolt,'#e6faff',1.4)
+        glow(...bolt[6],charge?38:19,'#94cfffaa')
+      }
     }
     if(e.action==='Windup'){
       const dx=Math.sin(e.dir)*S,dz=Math.cos(e.dir)*S*ratio

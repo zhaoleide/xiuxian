@@ -1,3 +1,4 @@
+import {post} from './training.mjs'
 import {createBeast} from './beast.mjs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
@@ -5,7 +6,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {W,D,tilt,ground} from './nav.mjs'
 
 const clamp=T.MathUtils.clamp
-const asset=name=>new URL('../assets/'+name,import.meta.url).href
+const asset=name=>globalThis.__offlineAssets?.[name]??new URL('../assets/'+name,import.meta.url).href
 const vector=new T.Vector3()
 
 // Project the environment onto a raised bridge deck and sunken pond.
@@ -56,7 +57,14 @@ export function human(model,actor){
   }}
 }
 export async function createView(canvas){
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'})
+  const probe=document.createElement('canvas').getContext('webgl2')
+  if(!probe)throw Error('当前浏览器不支持 WebGL 2')
+  const ext=probe.getExtension('WEBGL_debug_renderer_info')
+  const software=ext&&/SwiftShader|llvmpipe|software/i.test(probe.getParameter(ext.UNMASKED_RENDERER_WEBGL))
+  probe.getExtension('WEBGL_lose_context')?.loseContext()
+  // With CPU rendering, composite the orthographic terrain plate in the browser
+  // and reserve the 3D buffer for moving meshes. Picking uses the same terrain.
+  const renderer=new T.WebGLRenderer({canvas,antialias:!software,alpha:!!software,powerPreference:'high-performance'})
   const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,.1,140)
   const ray=new T.Raycaster(),mouse=new T.Vector2()
   const sun=new T.DirectionalLight(0xffe4c3,2.2)
@@ -74,6 +82,11 @@ export async function createView(canvas){
     }
     if(field)scene.remove(field)
     zone=next;field=fields.get(next);scene.add(field)
+    if(software){
+      field.visible=false
+      canvas.style.backgroundImage='url("'+asset(next+'.png')+'")'
+      canvas.style.backgroundRepeat='no-repeat'
+    }
     followX=null
   }
   function resize(){
@@ -81,7 +94,7 @@ export async function createView(canvas){
     const h=Math.min(17.95,31.95*height/width,Math.max(13.35,17*height/width))
     camera.top=h/2;camera.bottom=-h/2;camera.right=h*width/height/2;camera.left=-camera.right
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
+    renderer.setPixelRatio(software?.8:Math.min(devicePixelRatio,1.6))
     renderer.setSize(width,height,false)
   }
   resize()
@@ -95,6 +108,11 @@ export async function createView(canvas){
     followZ=T.MathUtils.lerp(followZ??z,z-y/Math.tan(tilt),k)
     const cx=clamp(followX,camera.right,W-camera.right)
     const cz=clamp(followZ,camera.top/s,D-camera.top/s)
+    if(software){
+      const scale=width/(2*camera.right)
+      canvas.style.backgroundSize=W*scale+'px '+D*s*scale+'px'
+      canvas.style.backgroundPosition=(width/2-cx*scale)+'px '+(height/2-cz*s*scale)+'px'
+    }
     camera.position.set(cx,55*s,cz+55*Math.cos(tilt));camera.lookAt(cx,0,cz)
     camera.updateMatrixWorld()
     const visible=new Set([world.hero,...world.enemies,...(world.npcs||[])])
@@ -107,7 +125,7 @@ export async function createView(canvas){
     for(const a of visible){
       let r=actors.get(a)
       if(!r){
-        r=['wolf','boss'].includes(a.kind)?createBeast(a.kind==='boss'):human(model,a)
+        r=a.kind==='dummy'?post():['wolf','boss'].includes(a.kind)?createBeast(a.kind==='boss'):human(model,a)
         r.root=new T.Group();r.root.add(r.body)
         r.blob=new T.Mesh(new T.PlaneGeometry(1.65,1.03),new T.MeshBasicMaterial({transparent:true,map:shade,depthWrite:false}))
         r.blob.rotation.x=-Math.PI/2
