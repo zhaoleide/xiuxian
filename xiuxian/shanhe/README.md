@@ -19,6 +19,8 @@
 
 两派开局各四招，3 级和 5 级按从左到右的顺序补齐空位，默认是 2、3 号键。8、12、16、20、25、30 级各解锁一招。每派共十二招，八招可一次伤及多个敌人。通用普攻、闪避和喝药另算。
 
+想看剑雨和雷龙时，按 B 打开招式谱，点已解锁的招式，再点下面的技能位。剑修 20 级可配「四象剑阵」，30 级可配「万剑朝宗」。先落阵再朝怪群放剑雨，可以看到四把镇阵剑和三列飞剑。雷修 25 级可配「雷龙巡天」，30 级可配「九霄天罚」。雷龙朝鼠标方向飞，天罚需要落点附近有敌人。红色边线标出敌方攻击范围。
+
 按 1 喝药，按 I 比较、锁定或分解佩剑，按 C 内观。想突破境界，从渡口的陆铁匠接任务，去旧铸剑坊找阿绫引气。击败沉剑潭的雷角兽后回村报平安，开启十八重问心台。教学、奇遇和问心台需要亲手完成。按 H 查操作，Esc 暂停，也可调整音效、伤害数字和视角。
 
 ## 境界与突破
@@ -100,10 +102,13 @@ node xiuxian/shanhe/tests/endgame.mjs
 python3 xiuxian/shanhe/tests/browser.py
 python3 xiuxian/shanhe/tests/browser.py --dist
 python3 xiuxian/shanhe/tests/client.py
+python3 xiuxian/shanhe/tests/effects.py
+python3 xiuxian/shanhe/tests/dragon_light.py
 python3 xiuxian/shanhe/tests/release.py
 python3 xiuxian/shanhe/tests/expedition.py
 python3 xiuxian/shanhe/tests/recovery.py
 python3 xiuxian/shanhe/tests/offline.py
+python3 xiuxian/shanhe/tests/pages.py
 python3 xiuxian/shanhe/tests/performance.py
 ```
 
