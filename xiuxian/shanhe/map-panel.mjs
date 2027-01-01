@@ -2,6 +2,7 @@ import {location} from './world.mjs'
 import {dist,clamp} from './path.mjs'
 import {drawAtlas,destinations} from './cartography.mjs'
 import {fighting,objective} from './game.mjs'
+import {adventures} from './stories.mjs'
 import {$,escapeText,timeLeft} from './format.mjs'
 import {button,choice,panel} from './panel.mjs'
 
@@ -22,12 +23,14 @@ export function atlas(g,u){
   const list=destinations(g,filter)
   const tabs=m.mode==='field'?Object.entries(filters).map(([id,name])=>choice(name,'filter',id,filter===id,false,'tiny')).join(''):''
   const key=objective(g)
+  const cleared=q=>q.type==='event'&&p.relics.includes(adventures[g.region].relic)
   const items=list.map(q=>{
     const teleport=q.type==='station'&&p.explored.includes(q.id)
     const shortcut=teleport?choice('传送','warp',q.id,false,fighting(g),'tiny'):''
-    const tag=timer(g,q)?timeLeft(timer(g,q))+' 后刷新':q.level?q.level+' 级 · '+q.count+' 只':names[q.type]||'沿途'
+    const remaining=timer(g,q)
+    const tag=remaining?timeLeft(remaining)+' 后刷新':q.level?q.level+' 级 · '+q.count+' 只':names[q.type]||'沿途'
     return '<div class="row"><button class="go" data-go="'+q.id+'">'+(q.id===key.id?'<span class="green">◆ </span>':'')+q.name+
-      '<small>'+tag+'　'+Math.round(dist(g.hero,q))+' 米</small></button>'+shortcut+'</div>'
+      '<small>'+(cleared(q)?'已完成 · ':'')+tag+'　'+Math.round(dist(g.hero,q))+' 米</small></button>'+shortcut+'</div>'
   }).join('')
   panel(m.name,(m.mode==='field'?m.min+'–'+m.max+' 级　':'')+m.width+' × '+m.height+' 米',
     '<div class="tabs">'+tabs+'<small class="bar-label">点击图上任意位置寻路</small></div>'+
@@ -52,8 +55,9 @@ export function atlas(g,u){
     const b=document.createElement('button')
     b.className='pin '+q.type
     b.dataset.go=q.id
-    b.title=q.name+' · 点击寻路'
+    b.title=q.name+(cleared(q)?' · 已完成':'')+' · 点击寻路'
     b.textContent=q.type==='camp'?q.level:q.type==='boss'?q.name.split(' · ').at(-1):q.name
+    if(cleared(q))b.textContent+=' ✓'
     paper.append(b)
     const w=b.offsetWidth,h=b.offsetHeight
     const cx=x+q.x*k,cy=y+q.y*k

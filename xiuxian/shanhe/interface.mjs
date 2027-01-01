@@ -22,6 +22,7 @@ export function controller(client){
     g.open=null
     g.paused=true
     client.reset()
+    $('scene').inert=$('hud').inert=true
     overlay.hidden=false
     $('tooltip').hidden=true
     if(name==='talk')dialogue(g,u.q)
@@ -37,6 +38,7 @@ export function controller(client){
     if(!resume&&g.auto.active){show('paused');return}
     g.paused=false
     g.open=null;overlay.hidden=true
+    $('scene').inert=$('hud').inert=false
     pending=null;u={}
     display(g,true)
     $('scene').focus({preventScroll:true})
@@ -163,8 +165,19 @@ export function controller(client){
     else client.game.say(e.message,'rare')
   }
   overlay.addEventListener('click',e=>{if(e.target===overlay)close()})
+  overlay.addEventListener('keydown',e=>{
+    if(e.key!=='Tab')return
+    const buttons=overlay.querySelectorAll('button:enabled')
+    const first=buttons[0],last=buttons[buttons.length-1]
+    const wrap=e.shiftKey?e.target===first||e.target===$('panel'):e.target===last
+    if(wrap){
+      const next=e.shiftKey?last:first
+      e.preventDefault()
+      next.focus()
+    }
+  })
   document.addEventListener('click',e=>{
-    if(!client.game||client.locked)return
+    if(!client.game||client.locked||client.game.paused&&!overlay.contains(e.target))return
     const b=e.target.closest('button')
     if(b){
       try{click(b.dataset);client.update()}

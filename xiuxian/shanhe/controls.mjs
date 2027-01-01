@@ -16,7 +16,8 @@ export function controls(c,ui){
     const down=(a,b)=>Number(keys.has(a)||keys.has(b))
     inp.dx=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')
     inp.dy=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
-    inp.attack=keys.has('KeyJ');inp.aim=aim()
+    inp.attack=keys.has('KeyJ')
+    inp.aim=inp.attack?point():aim()
   }
   function reset(){
     keys.clear()
@@ -80,7 +81,7 @@ export function controls(c,ui){
       ui.stop()
       g.target=g.walk=null
       keys.add(key);sync()
-      if(key==='KeyJ')manual(g,'basic',point())
+      if(key==='KeyJ')manual(g,'basic',g.input.aim)
       c.display(g,true)
     }else if(key==='Space'){
       const {dx,dy}=g.input

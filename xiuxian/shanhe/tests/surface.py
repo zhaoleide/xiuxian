@@ -31,6 +31,7 @@ def surface(root=None):
         finally:
             browser.close()
             server.shutdown()
+            server.server_close()
 
 def blank(page,url):
     page.route(url+'sample.html',lambda route:route.fulfill(

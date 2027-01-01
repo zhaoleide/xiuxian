@@ -67,21 +67,35 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     const c=cam=camera(g.map,g.hero,w,h,zoom)
     const hero=project(c,g.hero)
     const scenery=ground(ctx,c,g.p)
-    const actors=[]
+    const actors=[],near=[]
     for(const a of [...g.enemies,...g.npcs,g.hero]){
       if(a.hp===0||a.type==='practice'&&g.practice?.x===a.x&&g.practice?.y===a.y)continue
       const {x,y}=project(c,a)
       const span=c.u*(a.boss?6:3)
       if(x+span<0||x-span>w||y+span<0||y-1.9*span>h)continue
-      actors.push({p:a,x,y,depth:a.y})
+      const item={p:a,x,y,depth:a.y}
+      actors.push(item)
+      if(a!==g.hero&&a.hp>0&&!a.dummy&&Math.abs(x-hero.x)<c.u*(a.boss?2.4:1.35)&&
+        Math.abs(y-hero.y)<c.u*(a.boss?3:2))near.push(item)
     }
-    actors.sort((a,b)=>a.depth-b.depth)
+    // Keep the hero at the correct depth relative to buildings and trees.
+    // In a pack, draw overlapping enemies just before the hero.
+    const crowded=near.length>=3
+    if(crowded)for(const item of near)item.depth=Math.min(item.depth,g.hero.y)
+    actors.sort((a,b)=>a.depth-b.depth||(a.p===g.hero)-(b.p===g.hero)||a.p.y-b.p.y)
     shadows(ctx,actors,c.u)
     onGround(ctx,c,g)
     // Both lists are sorted. Interleave by feet so passing behind a canopy
     // or walking out of a gate retains the original occlusion.
     let index=0
-    function drawActor({p,x,y}){actor(ctx,c,p,x,y,characters,g)}
+    function drawActor({p,x,y}){
+      if(!crowded||p!==g.hero)return actor(ctx,c,p,x,y,characters,g)
+      ctx.save()
+      ctx.shadowColor='#7effe7'
+      ctx.shadowBlur=c.u*.12
+      actor(ctx,c,p,x,y,characters,g)
+      ctx.restore()
+    }
     for(const s of scenery){
       while(index<actors.length&&actors[index].depth<s.depth)drawActor(actors[index++])
       obj(ctx,s,c,art,hero,g.time)
@@ -89,7 +103,7 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     while(index<actors.length)drawActor(actors[index++])
     inAir(ctx,c,g)
     drift(ctx,c,g)
-    labels(ctx,c,g)
+    labels(ctx,c,g,crowded)
     return c
   }
   return {draw,ensure:characters.ensure,get cam(){return cam},setZoom(n){zoom=Math.max(.65,Math.min(1.5,n))},

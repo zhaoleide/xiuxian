@@ -63,7 +63,7 @@ function bar(c,x,y,w,frac,color){
   c.fillStyle=color;c.fillRect(left,y,w*clamp(frac,0,1),4)
   c.fillStyle='#ffffff45';c.fillRect(left,y,w,1)
 }
-function units(c,cam,g,size){
+function units(c,cam,g,size,protectedHero){
   const u=cam.u,occupied=[]
   const priority=e=>e===g.target||e===g.hover||e.boss?3:e.elite||e.nest?2:0
   const set=g.enemies.filter(e=>e.hp>0&&dist(e,g.hero)<Math.max(cam.w,cam.h/TY)/u)
@@ -75,7 +75,14 @@ function units(c,cam,g,size){
     const dz=(e.boss?3.25:e.kind==='rider'?2.96:e.dummy||e.elite||e.nest?2.54:1.97)*u
     let py=Math.round(y-dz)
     const strong=priority(e)
-    if(!e.dummy)bar(c,x,py,e.boss?107:e.elite||e.nest?68:crowd?32:44,e.hp/e.maxHp,e.exposedUntil>g.time?'#ffcc73':e.elite?'#e98649':'#df5646')
+    const width=e.boss?107:e.elite||e.nest?68:crowd?32:44
+    if(protectedHero&&Math.abs(x-protectedHero.x)<Math.max(32,.7*u)+width/2&&
+      py>=protectedHero.y-2.4*u-size*2&&py<=protectedHero.y+.35*u){
+      // Keep priority targets and warnings readable above the player's bar.
+      if(!strong&&!(e.exposedUntil>g.time)&&!['venom','whistle'].includes(e.windup?.kind))continue
+      py=Math.round(protectedHero.y-2.4*u-size*3)
+    }
+    if(!e.dummy)bar(c,x,py,width,e.hp/e.maxHp,e.exposedUntil>g.time?'#ffcc73':e.elite?'#e98649':'#df5646')
     if(e.shock){
       c.fillStyle='#daecff';c.strokeStyle='#5234aa';c.lineWidth=1
       for(let j=0;j<e.shock;j++){
@@ -117,13 +124,13 @@ function numbers(c,cam,g,size){
   }
   c.globalAlpha=1
 }
-export function labels(c,cam,g){
+export function labels(c,cam,g,crowded){
   if(!g.p.explored)return
   const size=clamp(Math.round(cam.h/49),14,19)
   c.save();c.textAlign='center';c.lineJoin='round'
   placeNames(c,cam,g,size)
-  units(c,cam,g,size)
   const h=g.hero,pt=project(cam,h)
+  units(c,cam,g,size,crowded?pt:null)
   if(h.hp<h.maxHp||g.mode!=='field'||g.auto?.active){
     bar(c,pt.x,Math.round(pt.y-2.4*cam.u),56,h.hp/h.maxHp,'#76e1a4')
     const debuff=h.freezeUntil>g.time?'冰冻':h.rootUntil>g.time?'束缚':h.poisonUntil>g.time?'中毒':h.slowUntil>g.time?'缓速':''
