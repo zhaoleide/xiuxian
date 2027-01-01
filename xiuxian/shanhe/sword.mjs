@@ -7,9 +7,11 @@ export function prepareSword(g,s,point,dir) {
       const end = clip(g,h,offset(h,dir,range))
       if (distance(h,end)<.1 || !g.visible(h,point)) return
       return () => {
-        effect(g,id,'line',h,.3,.84,end)
+        const stop=clip(g,h,end)
+        if (distance(h,stop)<.1) return false
+        effect(g,id,'line',h,.3,.84,stop)
         let last
-        for (const e of along(g,h,end,.84)) {
+        for (const e of along(g,h,stop,.84)) {
           if (g.hit(e,32,id)>0) last = e
         }
         if (last) mark(g,id,last)
