@@ -1,24 +1,13 @@
 import {project,TY} from './scenery.mjs'
 import {clamp,dist} from './path.mjs'
-import {halo,arc} from './spell-light.mjs'
+import {tau,sat,jade,gold,violet,blue,impact,shards,crescent} from './spell-light.mjs'
+import {swordGround,swordCharge,swordEffect,swordMarks,swordShield,twinFlight} from './sword-light.mjs'
+import {stormGround,stormCharge,stormEffect,stormShield,dragonFlight} from './thunder-light.mjs'
 import {shoals} from './tide.mjs'
-const tau=Math.PI*2
-const cool='#72f7e1',hot='#ffe3a3',light='#b1beff'
+const cool='#72f7e1',hot='#ffe3a3'
 export function ellipse(c,x,y,r){
   c.beginPath()
   c.ellipse(x,y,Math.max(.1,r),Math.max(.1,r*TY),0,0,tau)
-}
-function blade(c,x,y,len,dir,color){
-  c.save()
-  c.translate(x,y)
-  c.rotate(dir)
-  c.beginPath()
-  c.moveTo(len,0);c.lineTo(len*.41,-len*.08);c.lineTo(0,-len*.036)
-  c.lineTo(0,len*.036);c.lineTo(len*.41,len*.08);c.closePath()
-  c.fillStyle=color;c.fill()
-  c.fillStyle='#fff8cf';c.fillRect(-len*.18,-1,len*.94,2)
-  c.fillStyle='#e9af4d';c.fillRect(-2,-.16*len,3,.32*len)
-  c.restore()
 }
 function glyph(c,x,y,r,t,color){
   c.save();c.translate(x,y);c.scale(1,TY);c.rotate(t)
@@ -36,7 +25,7 @@ function glyph(c,x,y,r,t,color){
   }
   c.restore()
 }
-function warning(c,cam,g,f){
+function warning(c,cam,g,f,rimOnly=false){
   const {x,y}=project(cam,f),r=f.radius*cam.u
   const t=clamp((g.time-f.start)/(f.until-f.start||1),0,1)
   const color=f.safe?'#68edff':f.kind==='wall'||f.kind==='ice'?'#9dccfa':f.harmless?'#e4b76b':'#ff6241'
@@ -57,19 +46,28 @@ function warning(c,cam,g,f){
       c.arc(0,0,r*size,f.dir-f.halfAngle,f.dir+f.halfAngle)
     }else{
       c.arc(0,0,r*size,0,tau)
-      if(f.innerRadius){
+      if(f.innerRadius&&!rimOnly){
         c.moveTo(f.innerRadius*cam.u,0)
         c.arc(0,0,f.innerRadius*cam.u,0,tau,0,true)
       }
     }
     c.closePath()
-    for(const s of f.shelters||[]){
+    for(const s of rimOnly?[]:f.shelters||[]){
       const dx=(s.x-f.x)*cam.u,dy=(s.y-f.y)*cam.u
       c.moveTo(dx+s.radius*cam.u,dy)
       c.arc(dx,dy,s.radius*cam.u,tau,0,true)
     }
   }
-  path(1);c.fill('evenodd');c.stroke()
+  path(1)
+  if(rimOnly){
+    c.strokeStyle='#ff4a30';c.lineWidth=2;c.stroke()
+    if(f.innerRadius){
+      c.strokeStyle='#70ffe4';c.beginPath();c.arc(0,0,f.innerRadius*cam.u,0,tau);c.stroke()
+    }
+    c.restore()
+    return
+  }
+  c.fill('evenodd');c.stroke()
   if(alarm&&!f.innerRadius&&!f.shelters?.length){
     path(.05+.95*t)
     c.fillStyle=t>.8?'#ff411a80':'#fa563343';c.fill()
@@ -149,116 +147,97 @@ export function onGround(c,cam,g){
     const p=project(cam,g.trial.spring)
     glyph(c,p.x,p.y,u*1.9,t,'#82ffbe')
   }
-  for(const f of g.effects)if(f.kind==='field'||f.kind==='banner'){
-    const {x,y}=project(cam,f)
-    const color=f.school==='sword'?cool:light
-    const r=f.radius*u
-    c.fillStyle=color+'28';ellipse(c,x,y,r);c.fill()
-    glyph(c,x,y,r,t*.34,color+'bd')
-    if(f.kind==='banner')blade(c,x,y,u*1.86,-Math.PI/2,light)
+  for(const f of g.effects)if((f.kind==='field'||f.kind==='banner')&&t>=f.start){
+    const draw=f.school==='sword'?swordGround:stormGround
+    draw(c,cam,f,t-f.start)
   }
   for(const f of g.hazards)if(f.until>t)warning(c,cam,g,f)
   c.restore()
 }
-function flash(c,cam,g,f){
-  const phase=clamp((g.time-f.start)/f.duration,0,1),k=1-phase
-  const u=cam.u,{x,y}=project(cam,f)
-  const color=f.school==='thunder'||f.kind==='bolt'?light:f.id==='basic'?hot:cool
-  const r=f.radius*u
-  c.globalAlpha=Math.min(1,k*2.4)
-  if(f.kind==='line'||f.kind==='dash'){
-    const q=project(cam,{x:f.tx,y:f.ty}),theta=Math.atan2(q.y-y,q.x-x)
-    const scale=Math.hypot(q.x-x,q.y-y)
-    const stroke=c.createLinearGradient(x,y,q.x,q.y)
-    stroke.addColorStop(0,color+'04');stroke.addColorStop(.48,color);stroke.addColorStop(1,color+'91')
-    c.beginPath();c.moveTo(x,y-.58*u);c.lineTo(q.x,q.y-.58*u)
-    c.strokeStyle=stroke;c.lineWidth=u*.24*k+2
-    c.globalAlpha*=.45;c.stroke()
-    c.lineWidth=2;c.globalAlpha*=2;c.stroke()
-    if(f.kind==='line'&&scale>u*.6){
-      const progress=Math.min(1,phase*1.55)
-      const px=x+(q.x-x)*progress,py=y+(q.y-y)*progress-u*.58
-      halo(c,px,py,u*.85,'#53d1a8',.58)
-      blade(c,px,py,u*1.24,theta,'#dafff3')
+
+const ember={deep:'#67201b',mid:'#ef4123',edge:'#ff8544',light:'#ffddb0'}
+function feedback(c,cam,f,age,compact){
+  const u=cam.u,{x,y}=project(cam,f),t=sat(age/f.duration)
+  const seed=f.x*3.7+f.y*3.6
+  switch(f.kind){
+    case 'hit':
+    case 'hurt':{
+      const pal=f.kind==='hurt'?ember:f.crit||f.source==='basic'?gold:f.source?.[0]==='t'?violet:jade
+      impact(c,x,y-.83*u,u,age/(f.crit?.32:.24),pal,seed,f.crit,compact)
+      break
     }
-  }else if(f.kind==='chain'||f.kind==='dragon'){
-    const q=project(cam,{x:f.tx,y:f.ty})
-    arc(c,x,y-u*.91,q.x,q.y-u*.79,color,g.time,f.x-f.y)
-    halo(c,q.x,q.y-u*.76,u*.65,'#7494ff',1.16)
-  }else if(f.kind==='bolt'){
-    const n=f.radius>2?3:1
-    for(let i=0;i<n;i++){
-      const d=n===1?0:i-1
-      const dx=r*.5*d,dy=d===0?.12:-.16
-      const sy=y+dy*r*.6
-      arc(c,x+dx,sy,x+dx+u*(.63*d+.37),Math.max(-24,y-u*(6.7+Math.sin(i))),color,g.time,i+f.x)
-      halo(c,x+dx,sy,u*(1.28-.61*phase),'#896eff',.36)
-      c.strokeStyle='#dcf2ffda';c.lineWidth=1.1
-      for(let j=0;j<5;j++){
-        const a=j*2.4+f.x,d=u*(.18+phase)*(.8+.21*Math.sin(j))
-        c.beginPath()
-        c.moveTo(x+dx+Math.cos(a)*d*.7,sy+Math.sin(a)*d*.3)
-        c.lineTo(x+dx+Math.cos(a)*d,sy+Math.sin(a)*d*.5)
-        c.stroke()
+    case 'death':return shards(c,x,y-.69*u,u*1.46,t,gold,compact?6:15,seed,-Math.PI/2,4.73,.67)
+    case 'spark':return shards(c,x,y-.83*u,u*f.radius*1.91,t,f.id==='s3'?gold:blue,compact?4:9,seed)
+    case 'ring': // The trial ward has no player school.
+      crescent(c,x,y,f.radius*u*(.75+.25*t),t*tau,tau,.11*u*(1-t),jade)
+      return shards(c,x,y,f.radius*u,t,jade,16,seed,-Math.PI/2,3.6,.13)
+    case 'heal':
+    case 'level':{
+      const r=f.radius*u
+      c.save()
+      c.globalAlpha*=sat((1-t)*2.4)
+      const color=f.kind==='level'?hot:cool
+      glyph(c,x,y,r*(.5+.6*t),t,color)
+      c.fillStyle=color
+      for(let j=0;j<12;j++){
+        c.fillRect(x+Math.sin(j*2.4)*r*.72,y-u*t*(1+Math.sin(j)*.48),2,u*.2)
       }
-    }
-    ellipse(c,x,y,r*phase);c.lineWidth=2;c.strokeStyle='#cee2ff';c.stroke()
-  }else if(f.kind==='fan'||f.kind==='ring'){
-    const fan=f.kind==='fan',a=fan?Math.atan2(f.ty-f.y,f.tx-f.x):0
-    const angle=fan?f.halfAngle:Math.PI
-    c.save()
-    c.translate(x,y-(fan?.55:.22)*u);c.scale(1,TY)
-    const reach=r*(.56+.44*Math.sqrt(phase))
-    const fill=c.createRadialGradient(0,0,0,0,0,Math.max(2,reach))
-    fill.addColorStop(0,color+'00');fill.addColorStop(.6,color+'13');fill.addColorStop(.94,color+'90');fill.addColorStop(1,'#f0ffff')
-    c.fillStyle=fill;c.beginPath();c.moveTo(0,0)
-    c.arc(0,0,reach,a-angle,a+angle);c.fill()
-    c.strokeStyle=color;c.lineWidth=1.4
-    c.beginPath();c.arc(0,0,reach*.92,a-angle*.92,a+angle*.92);c.stroke()
-    if(f.id==='s11')for(let j=-4;j<=4;j++){
-      const theta=a+j*angle/4
-      blade(c,Math.cos(theta)*reach*.85,Math.sin(theta)*reach*.85,u*1.6,theta,hot)
-    }
-    c.restore()
-  }else if(['heal','level','shield','mark'].includes(f.kind)){
-    const col=f.kind==='level'?hot:cool
-    glyph(c,x,y,r*(.5+.6*phase),phase,col)
-    for(let j=0;j<12;j++){
-      c.fillStyle=col
-      c.fillRect(x+Math.sin(j*2.4)*r*.72,y-u*phase*(1+Math.sin(j)*.48),2,u*.2)
-    }
-  }else if(f.kind==='hit'||f.kind==='spark'||f.kind==='hurt'||f.kind==='death'){
-    const count=f.kind==='death'?12:f.crit?9:4
-    if(phase>.55)return
-    c.fillStyle=f.kind==='hurt'?'#ffb08e':f.kind==='spark'?light:'#ffedba'
-    for(let i=0;i<count;i++){
-      const a=i*2.4+f.x,d=u*phase*(.9+.73*Math.cos(i*5))
-      c.fillRect(x+d*Math.cos(a),y-.75*u+d*Math.sin(a),2.4,4)
+      c.restore()
     }
   }
 }
-export function inAir(c,cam,g){
-  const {hero:h,time:t}=g,u=cam.u
+
+export function inAir(c,cam,g,revealHero){
+  const {hero:h,time}=g,u=cam.u
+  const sword=g.p.school==='sword'
   c.save()
-  c.globalCompositeOperation='lighter'
   c.lineCap=c.lineJoin='round'
-  for(const f of g.effects)if(t>=f.start)flash(c,cam,g,f)
-  c.globalAlpha=.88
-  for(const m of h.marks||[]){
-    const {x,y}=project(cam,m)
-    glyph(c,x,y,u*.53,t,cool)
-    blade(c,x-u*.39,y-u*1.38+Math.sin(t*5)*3,u*1.46,1.29,'#b4fff8')
-  }
-  if(h.shield>0){
+  const cast=h.castLight
+  if(cast&&h.hp>0&&cast.until>time){
     const {x,y}=project(cam,h)
-    const color=g.p.school==='thunder'?light:cool
-    c.beginPath();c.ellipse(x,y-u*.89,u*.89,u*1.14,0,0,tau)
-    c.strokeStyle=color+'c7';c.lineWidth=1.65;c.stroke()
-    c.fillStyle=color+'19';c.fill()
-    for(let i=0;i<3;i++){
-      const a=t*2+i*tau/3
-      blade(c,x+.87*u*Math.cos(a),y+Math.sin(a)*.4*u-u*.57,u*.66,-1.48,color)
+    const charge=sword?swordCharge:stormCharge
+    charge(c,u,x,y,cast,sat((time-h.actionStart)/(cast.until-h.actionStart)))
+  }
+  const dragon=[],twins=[],sparks=[],rings=[]
+  const compact=g.effects.length>18
+  for(const f of g.effects){
+    const age=time-f.start
+    if(age<0||age>=f.duration)continue
+    if(f.kind==='dragon')dragon.push(f)
+    else if(f.id==='s6'&&f.kind==='line')twins.push(f)
+    else if(f.kind==='bolt')stormEffect(c,cam,f,age,compact)
+    else if(!f.school||f.kind==='spark')sparks.push(f)
+    else if(f.school==='sword'||f.id==='basic'||f.id==='dodge')swordEffect(c,cam,f,age)
+    else {
+      // Adjacent detonations can all hit the same victim. Keep individual hit
+      // sparks, but avoid laying dozens of almost identical rings over a mob.
+      if(f.id==='t2'&&f.kind==='ring'&&compact){
+        if(rings.some(p=>dist(p,f)<1.68)||rings.length>=6)continue
+        rings.push(f)
+      }
+      stormEffect(c,cam,f,age,compact)
     }
+  }
+  if(twins.length)twinFlight(c,cam,twins,time)
+  if(dragon.length)dragonFlight(c,cam,dragon,time)
+  const hits=new Set()
+  for(const f of sparks){
+    if(f.kind==='hit'){
+      const key=f.x+','+f.y+','+f.start
+      if(hits.has(key))continue
+      hits.add(key)
+    }
+    feedback(c,cam,f,time-f.start,compact)
+  }
+  if(cast||g.effects.some(f=>f.school||f.kind==='bolt'))revealHero?.()
+  swordMarks(c,cam,h,time)
+  if(h.shield>0){
+    const shield=sword?swordShield:stormShield
+    shield(c,cam,h,time)
+  }
+  // Keep the exact perimeter of incoming attacks legible above the spell art.
+  for(const f of g.hazards){
+    if(f.until>time&&f.warning&&!f.harmless&&!f.safe)warning(c,cam,g,f,true)
   }
   c.restore()
 }

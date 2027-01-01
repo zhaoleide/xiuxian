@@ -39,7 +39,7 @@ export function prepareSword(g,s,point,dir) {
     }
     case 's2':
       return () => {
-        effect(g,id,'ring',h,.34,range)
+        effect(g,id,'ring',h,.34,range,null,{dir})
         let hits = 0
         for (const e of sector(g,h,dir,range,Math.PI,true)) {
           if (g.hit(e,26,id)>0) hits++
@@ -124,7 +124,7 @@ export function prepareSword(g,s,point,dir) {
       if (!g.visible(h,point)) return
       return () => {
         const halfAngle = .88
-        effect(g,id,'fan',h,.52,range,offset(h,dir,range),{halfAngle})
+        effect(g,id,'fan',h,.64,range,offset(h,dir,range),{halfAngle})
         let hit = false
         for (const e of sector(g,h,dir,range,halfAngle)) {
           if (g.hit(e,56,id)>0) hit = true
@@ -145,10 +145,10 @@ function twinPoint(from,dir,range,side,i) {
 function twins(g,id,start,from,dir,range) {
   const out = new Set(), back = new Set()
   let launched = false
-  function travel(a,b,t,hits) {
+  function travel(a,b,t,hits,side) {
     at(g,start+t,()=>{
       if (!g.visible(a,b)) return
-      effect(g,id,'line',a,.15,.68,b)
+      effect(g,id,'line',a,.21,.68,b,{side})
       for (const e of along(g,a,b,.68)) {
         if (hits.has(e) || !g.visible(from,e)) continue
         hits.add(e)
@@ -162,8 +162,8 @@ function twins(g,id,start,from,dir,range) {
       const next = twinPoint(from,dir,range,side,i)
       if (!g.visible(prev,next) || !g.visible(from,next)) break
       launched = true
-      travel(prev,next,(i-1)*.06,out)
-      travel(next,prev,(16-i)*.06,back)
+      travel(prev,next,(i-1)*.06,out,side)
+      travel(next,prev,(16-i)*.06,back,side)
       prev = next
     }
   }
@@ -173,7 +173,7 @@ function twins(g,id,start,from,dir,range) {
 function swordArray(g,id,start,center) {
   const lines = [Math.PI/4,-Math.PI/4].map(dir=>[
     clip(g,center,offset(center,dir,-3.6)),clip(g,center,offset(center,dir,3.6))])
-  effect(g,id,'field',center,4,3.6)
+  effect(g,id,'field',center,4,3.6,null,{lines})
   for (let i=0;i<5;i++) {
     at(g,start+i*.8,()=>{
       const hits = new Set()

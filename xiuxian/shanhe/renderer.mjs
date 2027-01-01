@@ -1,5 +1,5 @@
 import {loadArt,sprites} from './atlas.mjs'
-import {loadCharacters,actor} from './actors.mjs'
+import {loadCharacters,actor,afterimages} from './actors.mjs'
 import {landscape} from './landscape.mjs'
 import {trees,camera,project,unproject} from './scenery.mjs'
 import {onGround,inAir} from './effects.mjs'
@@ -53,6 +53,7 @@ function obj(ctx,s,c,art,hero,t){
     ctx.restore()
   }
   ctx.globalAlpha=1
+  return overlap
 }
 export async function createRenderer(canvas,progress=()=>{},initial='he'){
   const ctx=canvas.getContext('2d',{alpha:false})
@@ -85,10 +86,12 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     actors.sort((a,b)=>a.depth-b.depth||(a.p===g.hero)-(b.p===g.hero)||a.p.y-b.p.y)
     shadows(ctx,actors,c.u)
     onGround(ctx,c,g)
+    afterimages(ctx,c,characters,g)
     // Both lists are sorted. Interleave by feet so passing behind a canopy
     // or walking out of a gate retains the original occlusion.
-    let index=0
+    let index=0,covered=false
     function drawActor({p,x,y}){
+      if(p===g.hero)covered=false
       if(!crowded||p!==g.hero)return actor(ctx,c,p,x,y,characters,g)
       ctx.save()
       ctx.shadowColor='#7effe7'
@@ -98,10 +101,18 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     }
     for(const s of scenery){
       while(index<actors.length&&actors[index].depth<s.depth)drawActor(actors[index++])
-      obj(ctx,s,c,art,hero,g.time)
+      if(obj(ctx,s,c,art,hero,g.time))covered=true
     }
     while(index<actors.length)drawActor(actors[index++])
-    inAir(ctx,c,g)
+    // Restore a little of the actual pose through bright spell cores. A gate
+    // or a canopy in front of the player still gets its usual occlusion.
+    inAir(ctx,c,g,()=>{
+      if(covered||!g.hero.hp)return
+      ctx.save()
+      ctx.globalAlpha=crowded?.81:.48
+      actor(ctx,c,g.hero,hero.x,hero.y,characters,g)
+      ctx.restore()
+    })
     drift(ctx,c,g)
     labels(ctx,c,g,crowded)
     return c

@@ -9,7 +9,7 @@ function chain(g,id,first) {
   let from = g.hero, e = first
   const hit = new Set()
   while (e && hit.size<5) {
-    effect(g,id,'chain',from,.3,.16,e)
+    effect(g,id,'chain',from,.34,.16,e,{hop:hit.size})
     const pierce = hit.size>0 && g.p.equipment?.sword?.pierce
     hit.add(e)
     g.hit(e,pierce ? 26 : 20,id)
@@ -41,7 +41,7 @@ function detonate(g,id,targets) {
   for (const {center,stacks} of rings) {
     center.shock = 0
     center.shockUntil = 0
-    effect(g,id,'ring',center,.38,2.4)
+    effect(g,id,'ring',center,.38,2.4,null,{stacks})
     for (const e of around(g,center,2.4)) {
       const count = hits.get(e) || 0
       if (count>=3) continue
@@ -155,7 +155,7 @@ function dragon(g,id,start,from,dir,range) {
     const b = dragonPoint(from,dir,range,i)
     if (!g.visible(a,b) || !g.visible(from,b)) break
     at(g,start+(i-1)*.08,()=>{
-      effect(g,id,'dragon',a,.25,1.6,b)
+      effect(g,id,'dragon',a,.54,1.6,b,{facing:Math.cos(dir)<-1e-6?-1:1})
       for (const e of around(g,b,1.6)) {
         if (hits.has(e) || !g.visible(from,e)) continue
         hits.add(e)
@@ -170,8 +170,8 @@ function dragon(g,id,start,from,dir,range) {
 function judgement(g,id,targets) {
   const hits = new Map()
   const centers = targets.map(position)
-  for (const p of centers) {
-    effect(g,id,'bolt',p,.44,1.8)
+  for (const [order,p] of centers.entries()) {
+    effect(g,id,'bolt',p,.58,1.8,null,{order})
     for (const e of around(g,p,1.8)) {
       const count = hits.get(e)||0
       if (count>=3) continue

@@ -36,7 +36,7 @@ export function basic(g,point) {
   h.comboUntil = 0
   at(g,g.time+.17,() => {
     const halfAngle = step===3 ? .45 : 1.18
-    effect(g,'basic','fan',h,.2,2.25,offset(h,dir,2.25),{halfAngle})
+    effect(g,'basic','fan',h,.2,2.25,offset(h,dir,2.25),{halfAngle,step})
     const enemies = sector(g,h,dir,2.25,halfAngle,true)
     let first
     for (const e of enemies) {
@@ -119,10 +119,15 @@ export function cast(g,id,point) {
   const duration = action==='Cast' ? Math.max(.6,s.windup+.14) : action==='Dodge' ? .3 : .4
   begin(g,id,s.type==='身法' ? h.dir : dir,action,duration,s.cd)
   h.comboUntil = 0
-  if (s.windup) at(g,g.time+s.windup,start=>{
-    // 前摇中目标失效、地形改变或资源消失时不占用冷却。
-    if (release(start)===false) h.cooldowns[id] = g.time
-  })
+  if (s.windup) {
+    // Telegraph the existing windup. This is transient and never schedules a second hit.
+    h.castLight = {id,dir,until:g.time+s.windup}
+    at(g,h.castLight.until,start=>{
+      h.castLight = null
+      // 前摇中目标失效、地形改变或资源消失时不占用冷却。
+      if (release(start)===false) h.cooldowns[id] = g.time
+    })
+  }
   return true
 }
 

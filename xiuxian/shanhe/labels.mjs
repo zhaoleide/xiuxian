@@ -111,23 +111,58 @@ function units(c,cam,g,size,protectedHero){
     if(hint)caption(c,hint,x,py-size-9,size-1,'#ffdf84')
   }
 }
-function numbers(c,cam,g,size){
-  if(g.noNumbers)return
-  const occupied=[]
+const columns=[0,1,-1,2,-2,3,-3,4,-4]
+function numbers(c,cam,g,size,hero){
+  if(g.noNumbers||!g.effects.length)return
+  // A volley may kill a whole pack in one simulation step. Sum its XP once,
+  // away from the blades, retaining the separate labels for actual drops.
+  const occupied=[],rewards=new Map()
+  for(const f of g.effects)if(f.kind==='reward'&&f.start<=g.time&&g.time<f.start+f.duration){
+    if(!rewards.has(f.start))rewards.set(f.start,{count:0,xp:0,duration:f.duration})
+    const batch=rewards.get(f.start)
+    batch.count++
+    batch.xp+=f.xp
+  }
+  let rows=0
+  for(const [time,batch] of rewards)if(batch.count>1){
+    const k=(g.time-time)/batch.duration
+    c.globalAlpha=clamp(3*(1-k),0,1)
+    const y=hero.y+cam.u*(.98-.42*k)+(size+6)*rows++
+    caption(c,'经验 +'+batch.xp,hero.x,y,size-1,'#d6f4b4')
+  }
   for(let j=g.effects.length-1;j>=0&&occupied.length<26;j--){
     const f=g.effects[j]
     const hurt=f.kind==='hurt',drop=f.kind==='reward'
     if(!(drop||hurt||f.kind==='hit'||f.kind==='miss'))continue
     const k=(g.time-f.start)/f.duration
-    if(k<0||k>1||drop&&!f.label&&g.enemies.length>6)continue
+    if(k<0||k>=1||drop&&!f.label&&(g.enemies.length>6||rewards.get(f.start)?.count>1))continue
     c.globalAlpha=clamp(3*(1-k),0,1)
     const p=project(cam,f)
-    const x=p.x+Math.sin(f.x*8+f.start*13)*14
+    let x=p.x+Math.sin(f.x*8+f.start*13)*14
+    if(drop&&Math.abs(x-hero.x)<cam.u*1.36&&Math.abs(p.y-hero.y)<cam.u*2.2){
+      x=hero.x+(x<hero.x?-1:1)*cam.u*1.4
+    }
     let y=p.y-cam.u*(drop?.81:2.32)-k*42
     if(x<0||x>cam.w||y>cam.h+80)continue
     const gap=size+(f.crit?12:5)
-    for(let i=0;i<5&&occupied.some(v=>Math.abs(v.x-x)<39&&Math.abs(v.y-y)<gap);i++)y-=gap
-    occupied.push({x,y})
+    // Keep large groups of damage numbers off the player's head and fan
+    // them to either side when there is no room left in the first column.
+    const startX=x,startY=y,side=x<hero.x?-1:1
+    let placed=false
+    for(const column of columns){
+      x=startX+column*side*(drop?78:42)
+      if(x<12||x>cam.w-12)continue
+      y=startY
+      if(Math.abs(x-hero.x)<Math.max(35,.87*cam.u))y=Math.min(y,hero.y-2.63*cam.u)
+      for(let row=0;row<5&&y>=gap;row++,y-=gap){
+        if(occupied.some(v=>Math.abs(v.x-x)<(drop||v.drop?65:38)&&Math.abs(v.y-y)<Math.max(v.gap,gap)))continue
+        placed=true
+        break
+      }
+      if(placed)break
+    }
+    if(!placed)continue
+    occupied.push({x,y,gap,drop})
     if(drop)caption(c,f.label||('经验 +'+f.xp),x,y,size-1,f.label?tierColors[f.tier]:'#d6f4b4')
     else caption(c,f.kind==='miss'?'闪避':(hurt?'−':'')+f.amount,x,y,
       size+(f.crit?11:hurt?5:2),f.kind==='miss'?'#a2ffff':hurt?'#ff9181':f.crit?'#ffd966':'#fffaf0')
@@ -150,6 +185,6 @@ export function labels(c,cam,g,crowded){
     const {x,y}=project(cam,z)
     caption(c,z.kind==='ward'?'护心':'安全',x,y+3,size-1,'#cbffff')
   }
-  numbers(c,cam,g,size)
+  numbers(c,cam,g,size,pt)
   c.restore()
 }

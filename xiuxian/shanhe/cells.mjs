@@ -56,7 +56,7 @@ function crop(picture,key,sx,sy,size){
   bounds.set(key,r)
   return r
 }
-export function blit(ctx,sheet,picture,column,row,size,x,y,dimension){
+export function blit(ctx,sheet,picture,column,row,size,x,y,dimension,flash=0){
   const dim=Math.round(dimension),id=sheet+'/'+column+'/'+row
   const v=frames(id+'/'+dim,()=>{
     const left=column*size,top=row*size,ratio=dim/size
@@ -69,5 +69,14 @@ export function blit(ctx,sheet,picture,column,row,size,x,y,dimension){
     tile.getContext('2d').drawImage(picture,left+dx,top+dy,w,h,0,0,tile.width,tile.height)
     return tile
   })
-  ctx.drawImage(v,Math.round(x+v.dx),Math.round(y+v.dy))
+  const px=Math.round(x+v.dx),py=Math.round(y+v.dy)
+  ctx.drawImage(v,px,py)
+  if(flash>0){
+    // Re-light only the struck sprite, using the opacity of its existing frame.
+    ctx.save()
+    ctx.globalAlpha*=flash
+    ctx.globalCompositeOperation='lighter'
+    ctx.drawImage(v,px,py)
+    ctx.restore()
+  }
 }

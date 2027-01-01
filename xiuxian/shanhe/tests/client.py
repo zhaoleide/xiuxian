@@ -26,7 +26,7 @@ class Client(unittest.TestCase):
     def test_dense_enemy_sprites_and_health_bars_leave_the_hero_visible(self):
         # Compare the same idle pose looking east and west, with and without
         # enemies. Only the hero changes between the two frames of each pair.
-        visible,side_bar,overlap=self.page.evaluate("""async()=>{
+        visible,side_bar,overlap,contrast=self.page.evaluate("""async()=>{
           const {makeEnemy}=await import('./bestiary.mjs')
           const {render}=shanhe.client,h=g.hero
           g.paused=true
@@ -55,10 +55,19 @@ class Client(unittest.TestCase):
           // Sample an unobscured enemy bar beside the hero as the color reference.
           const bar=ctx.getImageData(x-3*.68*u,y+(.45*.62-1.97)*u+2,1,1).data
           const red=new Uint32Array(bar.buffer)[0]
-          return [changed(left,right)/alone,bar[0]>2*bar[1],right.filter(v=>v===red).length]
+          // Put the brightest part of a lightning column directly on the
+          // player. Count colour contrast as well as the number of pixels.
+          const energy=(a,b)=>a.reduce((n,v,i)=>n+
+            Math.abs((v&255)-(b[i]&255))+Math.abs((v>>8&255)-(b[i]>>8&255))+
+            Math.abs((v>>16&255)-(b[i]>>16&255)),0)
+          g.effects=[{kind:'bolt',school:'thunder',id:'t11',order:0,
+            x:h.x,y:h.y,start:g.time-.1,duration:.58,radius:1.8}]
+          const contrast=energy(pixels(0),pixels(Math.PI))/energy(left,right)
+          return [changed(left,right)/alone,bar[0]>2*bar[1],right.filter(v=>v===red).length,contrast]
         }""")
         with self.subTest('silhouette'):
             self.assertGreater(visible,.85)
+            self.assertGreater(contrast,.7)
         with self.subTest('health bars'):
             self.assertTrue(side_bar)
             self.assertEqual(overlap,0)
