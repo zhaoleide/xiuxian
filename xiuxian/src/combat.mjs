@@ -75,7 +75,10 @@ function player(w,cmd,dt,out){
   }else if(h.action.startsWith('Slash')){
     if(h.step===3&&prev<165){
       const meters=.56*(Math.min(t,165)-prev)/165
-      if(!w.enemies.some(e=>e.hp>0&&distance(h.pos,e.pos)<.86))move(h,h.dir,meters,w.mesh)
+      const forwardX=Math.sin(h.dir),forwardZ=Math.cos(h.dir)
+      const blocked=w.enemies.some(e=>e.hp>0&&distance(h.pos,e.pos)<.86&&
+        (e.pos[0]-h.pos[0])*forwardX+(e.pos[2]-h.pos[2])*forwardZ>0)
+      if(!blocked)move(h,h.dir,meters,w.mesh)
     }
     if(prev<220&&t>=120&&t>prev){
       for(const e of w.enemies){

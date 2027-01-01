@@ -128,3 +128,20 @@ test('同一次扑击只判定一次成功闪避',()=>{
   assert.equal(d.events.filter(e=>e.kind==='evade').length,1)
   assert.equal(d.hero.hp,100)
 })
+
+test('第三击踏步能离开身后近敌',()=>{
+  const d=duel(-.7)
+  d.advanceTo(980,{attack:true})
+  assert.equal(d.hero.action,'Slash3')
+  assert.ok(Math.abs(d.hero.pos[2]-.56)<1e-6)
+})
+test('第三击踏步受前方近敌与地形阻挡',()=>{
+  const d=duel(.7)
+  d.advanceTo(1100,{attack:true})
+  assert.equal(d.hero.action,'Slash3')
+  assert.equal(d.hero.pos[2],0)
+  const wall=duel(-1)
+  wall.w.mesh.ok=(x,z)=>z<.27
+  wall.advanceTo(980,{attack:true})
+  assert.ok(wall.hero.pos[2]>.2&&wall.hero.pos[2]<.27)
+})
