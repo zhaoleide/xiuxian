@@ -1,8 +1,13 @@
-import {loadArt,paint,sprites} from './atlas.mjs'
+import {loadArt,sprites} from './atlas.mjs'
 import {loadCharacters,actor} from './actors.mjs'
 import {landscape} from './landscape.mjs'
 import {trees,camera,project,unproject} from './scenery.mjs'
+import {onGround,inAir} from './effects.mjs'
+import {drift} from './weather.mjs'
+import {labels} from './labels.mjs'
 import {parapets} from './fort.mjs'
+import {pixelCache} from './cells.mjs'
+import {backdrop,shadows} from './backdrop.mjs'
 
 export function glow(c,x,y,r,rgb,alpha=.45){
   const g=c.createRadialGradient(x,y,0,x,y,r)
@@ -10,27 +15,27 @@ export function glow(c,x,y,r,rgb,alpha=.45){
   g.addColorStop(1,'rgba('+rgb+',0)')
   c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)
 }
-function shadows(ctx,items,u){
-  ctx.save()
-  for(const {p,x,y} of items){
-    const size=p.w||((p.boss?3:1.2)*(p.scale||1))
-    const w=size*u
-    if(p.type==='boat'||p.type==='ship')continue
-    const ell=trees.has(p.type)
-    const span=p.type==='gate'?w*.49:w*.65
+const sceneryCells=pixelCache(6_500_000)
+function paintProp(ctx,art,p,x,y,w,height){
+  const width=Math.max(1,Math.round(w)),h=Math.max(1,Math.round(height))
+  const {sheet,rect}=sprites[p.type]
+  // Don't retain a gate larger than the entire viewport on maximum zoom.
+  if(width*h>1_750_000){
     ctx.save()
-    ctx.translate(x+.12*w,y+.042*w)
-    ctx.scale(span,w*(ell?.33:.25))
-    const fade=ctx.createRadialGradient(0,0,0,0,0,1)
-    fade.addColorStop(0,'#08131bd6');fade.addColorStop(.44,'#08152073');fade.addColorStop(1,'#0d132200')
-    ctx.fillStyle=fade;ctx.fillRect(-1,-1,2,2)
+    if(p.flip){ctx.scale(-1,1);x=-x}
+    ctx.drawImage(art[sheet],...rect,x-w/2,y-height*(p.solid?.86:.945),w,height)
     ctx.restore()
-    if(!p.w){
-      ctx.fillStyle='#11141665'
-      ctx.beginPath();ctx.ellipse(x+.36*w,y+.12*w,w*.58,w*.15,.29,0,6.29);ctx.fill()
-    }
+    return
   }
-  ctx.restore()
+  const cell=sceneryCells(p.type+'/'+width+'/'+h+'/'+!!p.flip,()=>{
+    const tile=document.createElement('canvas')
+    tile.width=width;tile.height=h
+    const q=tile.getContext('2d')
+    if(p.flip)q.setTransform(-1,0,0,1,width,0)
+    q.drawImage(art[sheet],...rect,0,0,width,h)
+    return tile
+  })
+  ctx.drawImage(cell,Math.round(x-width/2),Math.round(y-h*(p.solid?.86:.945)))
 }
 function obj(ctx,s,c,art,hero,t){
   const {p,x,y}=s
@@ -39,7 +44,7 @@ function obj(ctx,s,c,art,hero,t){
   const height=rect[3]*w/rect[2]
   const overlap=Math.abs(x-hero.x)<w*.46&&hero.y-y<1.6*c.u&&hero.y-y>.42*c.u-height
   if(overlap&&!(p.type==='gate'&&Math.abs(hero.x-x)<c.u*3&&hero.y>y-c.u*2)&&height>1.8*c.u&&y>hero.y-.1*c.u)ctx.globalAlpha=.28
-  paint(ctx,art,p.type,x,y,w,p.flip,p.solid?.86:.945)
+  paintProp(ctx,art,p,x,y,w,height)
   if(p.type==='fire'||p.type==='post'||p.type==='portal'||p.type==='smithy'){
     const portal=p.type==='portal',forge=p.type==='smithy',d=portal?.53:forge?.3:.54
     ctx.save()
@@ -53,7 +58,7 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
   const ctx=canvas.getContext('2d',{alpha:false})
   const art=await loadArt(v=>progress(v*.6))
   const characters=await loadCharacters(v=>progress(.6+.4*v),initial)
-  const ground=landscape(art)
+  const ground=backdrop(landscape(art),art,parapets,trees)
   let cam,zoom=1
   function draw(g){
     const w=canvas.clientWidth||canvas.width,h=canvas.clientHeight||canvas.height
@@ -61,24 +66,30 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     if(h!==canvas.height)canvas.height=h
     const c=cam=camera(g.map,g.hero,w,h,zoom)
     const hero=project(c,g.hero)
-    const vegetation=ground(ctx,c)
-    parapets(ctx,c,art)
-    const items=[]
-    const append=(p,object)=>{
-      const q=project(c,p)
-      const span=c.u*(p.w||3)
-      if(q.x+span<0||q.x-span>w||q.y+span<0||q.y-1.9*span>h)return
-      items.push({p,...q,object,depth:p.y+(p.solid?p.w*.14:0)})
+    const scenery=ground(ctx,c,g.p)
+    const actors=[]
+    for(const a of [...g.enemies,...g.npcs,g.hero]){
+      if(a.hp===0||a.type==='practice'&&g.practice?.x===a.x&&g.practice?.y===a.y)continue
+      const {x,y}=project(c,a)
+      const span=c.u*(a.boss?6:3)
+      if(x+span<0||x-span>w||y+span<0||y-1.9*span>h)continue
+      actors.push({p:a,x,y,depth:a.y})
     }
-    for(const p of [...vegetation,...g.map.props])append(p,true)
-    for(const p of [...g.enemies,...g.npcs,g.hero])if(p.hp!==0)append(p,false)
-    items.sort((a,b)=>a.depth-b.depth)
-    shadows(ctx,items,c.u)
-    for(const s of items)if(s.object)obj(ctx,s,c,art,hero,g.time)
-    else actor(ctx,c,s.p,s.x,s.y,characters,g)
-    const shade=ctx.createRadialGradient(w*.5,h*.5,h*.3,w*.5,h*.5,Math.hypot(w,h)*.5)
-    shade.addColorStop(0,'#040e1900');shade.addColorStop(.75,'#070e181a');shade.addColorStop(1,'#05101d7a')
-    ctx.fillStyle=shade;ctx.fillRect(0,0,w,h)
+    actors.sort((a,b)=>a.depth-b.depth)
+    shadows(ctx,actors,c.u)
+    onGround(ctx,c,g)
+    // Both lists are sorted. Interleave by feet so passing behind a canopy
+    // or walking out of a gate retains the original occlusion.
+    let index=0
+    function drawActor({p,x,y}){actor(ctx,c,p,x,y,characters,g)}
+    for(const s of scenery){
+      while(index<actors.length&&actors[index].depth<s.depth)drawActor(actors[index++])
+      obj(ctx,s,c,art,hero,g.time)
+    }
+    while(index<actors.length)drawActor(actors[index++])
+    inAir(ctx,c,g)
+    drift(ctx,c,g)
+    labels(ctx,c,g)
     return c
   }
   return {draw,ensure:characters.ensure,get cam(){return cam},setZoom(n){zoom=Math.max(.65,Math.min(1.5,n))},

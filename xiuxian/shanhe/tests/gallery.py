@@ -1,9 +1,9 @@
 """Contact sheet of production actors. No game state or local saves needed."""
 from pathlib import Path
 import sys
-from surface import surface,blank
+from surface import screenshots,surface,blank
 
-out=Path(sys.argv[1]) if len(sys.argv)>1 else Path('/workspace/scratch/shanhe/beasts.png')
+out=Path(sys.argv[1]) if len(sys.argv)>1 else screenshots()/'beasts.png'
 out.parent.mkdir(parents=True,exist_ok=True)
 with surface() as (browser,url):
     page=browser.new_page(viewport={'width':1560,'height':1030})

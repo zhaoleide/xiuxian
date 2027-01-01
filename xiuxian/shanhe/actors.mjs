@@ -1,3 +1,4 @@
+import {blit} from './cells.mjs'
 import {poses,poseAt} from './poses.mjs'
 import {loadImage} from './atlas.mjs'
 
@@ -31,6 +32,5 @@ export function actor(ctx,c,a,x,y,images,g) {
   const dim=data.span*scale
   const picture=images.get(sheet)
   if(!picture)return
-  ctx.drawImage(picture,column*data.size,row*data.size,data.size,data.size,
-    x-dim/2,y-dim*data.foot,dim,dim)
+  blit(ctx,sheet,picture,column,row,data.size,x-dim/2,y-dim*data.foot,dim)
 }

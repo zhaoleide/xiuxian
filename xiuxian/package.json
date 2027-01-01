@@ -8,6 +8,9 @@
   "scripts": {
     "build": "node bundle.mjs",
     "test": "node --test tests/*.test.mjs",
-    "pages": "node pages.mjs"
+    "pages": "node pages.mjs",
+    "shanhe": "node shanhe/build.mjs",
+    "test:shanhe": "node --test shanhe/tests/*.test.mjs",
+    "soak:shanhe": "node shanhe/tests/soak.mjs"
   }
 }

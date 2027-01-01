@@ -1,9 +1,9 @@
 """Render samples directly from production map, camera, sprite and pose data."""
 from pathlib import Path
 import sys
-from surface import surface,blank
+from surface import screenshots,surface,blank
 samples=sys.argv[1:] or ['he:village','he:gu','he:southGate','he:parapet','he:stoneBridge','gu:spring','sha:post-sha','xue:post-xue','hai:post-hai','ze:post-ze']
-out=Path('/workspace/scratch/shanhe')
+out=screenshots()
 out.mkdir(exist_ok=True,parents=True)
 with surface() as (browser,url):
     page=browser.new_page(viewport={'width':1280,'height':720})

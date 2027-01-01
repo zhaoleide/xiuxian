@@ -61,6 +61,8 @@ export function parapets(ctx,c,art) {
     }
   }
   for(const {x,y,s} of c.m.ramps){
+    const origin=project(c,{x,y},0)
+    if(origin.x< -12*u||origin.x>c.w+12*u||origin.y< -3*u||origin.y>c.h+7*u)continue
     for(let n=0;n<18;n++){
       const q=project(c,{x:x-s*(10.7-.5*n),y},n*4/18)
       ctx.fillStyle='#49443a';ctx.fillRect(q.x-.31*u,q.y-2.5*u*TY,.62*u,5*u*TY+.21*u)

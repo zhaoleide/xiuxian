@@ -27,16 +27,17 @@ atlas('frontier','sandHouse tent snowHome treeHome ship tea',
 export const sheets=Array.from(new Set(Object.values(sprites).map(s=>s.sheet)))
 export async function loadImage(src){
   const img=new Image()
-  img.src=src
+  img.src=globalThis.__offlineAssets?.[src]||src
   await img.decode()
-  return img
+  return typeof createImageBitmap==='function'?createImageBitmap(img):img
 }
 export async function loadArt(progress=()=>{}){
   const art={}
   const names=['ground',...sheets]
+  const ext=globalThis.__SHANHE_SHEET_EXT__||'.png'
   let n=0
   await Promise.all(names.map(async name=>{
-    art[name]=await loadImage('assets/'+name+'.png')
+    art[name]=await loadImage('assets/'+name+ext)
     progress(++n/names.length)
   }))
   return art

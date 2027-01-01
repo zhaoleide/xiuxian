@@ -578,3 +578,18 @@ for(const school of ['sword','thunder'])test(school+' 聚灵谷真实战斗连�
   assert.ok(g.secret.wave>=2||g.secret.round>=2)
   assert.ok(g.auto.kills>=10&&g.auto.xp>0)
 })
+
+test('返程中途有新怪时只追圈内可达目标，不用先走回起点',()=>{
+  const g=arena()
+  g.p.config.radius=15
+  startAuto(g)
+  g.hero.x+=13
+  const outside=enemy(g,16,-4) // 避开剑气穿透线，验证圈外不会被主动追击。
+  run(g,.3)
+  assert.equal(g.auto.route.target,g.auto.anchor)
+  const inside=enemy(g,14)
+  run(g,.6)
+  assert.ok(inside.hp<inside.maxHp)
+  assert.equal(outside.hp,outside.maxHp)
+  assert.equal(g.auto.anchor.x,60)
+})

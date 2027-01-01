@@ -1,6 +1,7 @@
 import {CHUNK, TY, area, decorations} from './scenery.mjs'
 import {rng,zoneAt} from './world.mjs'
 import {paint} from './atlas.mjs'
+import {arenaGround} from './realm-art.mjs'
 
 // Patterns and all brush sizes are in world metres. Drawing them with the
 // same origin in every cached block prevents a moving grid at the seams.
@@ -10,6 +11,19 @@ function canvas(w,h){
   c.width=w;c.height=h
   return c
 }
+function pattern(img,sx,sy,w,shade){
+  const cut=canvas(748,488),q=cut.getContext('2d')
+  q.drawImage(img,sx*768+10,sy*512+12,748,488,0,0,748,488)
+  if(shade){q.fillStyle=shade;q.fillRect(0,0,748,488)}
+  // Mirror the pair of edges so the pattern repeats without a hard seam.
+  const out=canvas(1496,976),c=out.getContext('2d')
+  for(const i of [-1,1])for(const j of [-1,1]){
+    c.setTransform(i,0,0,j,748,488);c.drawImage(cut,0,0)
+  }
+  const tile=c.createPattern(out,'repeat')
+  tile.setTransform(new DOMMatrix().scale(w/748,w/748))
+  return tile
+}
 function materials(img){
   const result={}
   for(const [name,sx,sy,w,shade] of [
@@ -18,16 +32,10 @@ function materials(img){
     ['mire',0,0,14,'#15474576'],['sea',1,1,18,'#11759275'],['ash',0,1,11,'#2e1716a0'],
     ['beach',1,0,16,'#f3db9380'],['wood',1,0,5,'#4b23059c']
   ]){
-    const cut=canvas(748,488),q=cut.getContext('2d')
-    q.drawImage(img,sx*768+10,sy*512+12,748,488,0,0,748,488)
-    if(shade){q.fillStyle=shade;q.fillRect(0,0,748,488)}
-    // Mirror the pair of edges so the pattern repeats without a hard seam.
-    const out=canvas(1496,976),c=out.getContext('2d')
-    for(const i of [-1,1])for(const j of [-1,1]){
-      c.setTransform(i,0,0,j,748,488);c.drawImage(cut,0,0)
-    }
-    result[name]=c.createPattern(out,'repeat')
-    result[name].setTransform(new DOMMatrix().scale(w/748,w/748))
+    // Generate each biome's texture on first use, including secondary water
+    // and dungeon floor patterns that aren't needed at the ferry.
+    let tile
+    Object.defineProperty(result,name,{get:()=>tile??=pattern(img,sx,sy,w,shade)})
   }
   return result
 }
@@ -163,24 +171,7 @@ function groundBlock(m,art,t,ix,iy,objects){
     c.lineWidth=.08;c.strokeStyle='#dcc89b80';c.stroke()
   }
   for(const a of m.camps)if(a.dense&&near(a,6))wash(c,a.x,a.y,6,'#bc854aab','#7c493400')
-  if(m.mode!=='field'){
-    const colour=m.id==='gu'?'#e1ffc1':m.id==='ku'?'#ff8c45':m.id==='chao'?'#f3a5f7':'#a6defc'
-    fillOval(c,24,24,7.8,7.8,t.stone)
-    fillOval(c,24,24,7.8,7.8,'#101b3080')
-    for(const r of [2,2.16,5,6.7,6.95,7.8]){
-      c.beginPath();c.arc(24,24,r,0,TAU);c.lineWidth=.085
-      c.strokeStyle=colour+'7c';c.stroke()
-    }
-    for(let i=0;i<8;i++){
-      c.save();c.translate(24,24);c.rotate(Math.PI*i/4)
-      for(let j=0;j<3;j++){
-        c.fillStyle=colour+'75'
-        if((1<<j)&i){c.fillRect(-.9,5.35+.42*j,.7,.22);c.fillRect(.2,5.35+.42*j,.7,.22)}
-        else c.fillRect(-.9,5.35+.42*j,1.8,.22)
-      }
-      c.restore()
-    }
-  }
+  if(m.mode!=='field')arenaGround(c,m,t)
   // Shore, sunlit shallows and deep channel, then bridges above the water.
   const water=m.region==='xue'?t.ice:m.region==='hai'?t.sea:t.water
   for(const [d,color] of [[1.1,'#4234277b'],[.7,'#ad9f7d'],[.33,'#595747'],[0,water],[-.38,'#baf4cf2c'],[-1.4,water]]){
@@ -218,7 +209,7 @@ export function landscape(art){
         const dx=p.x-i*CHUNK,dy=p.y-j*CHUNK
         p.bake=p.w<2.5&&dx>p.w&&dx<CHUNK-p.w&&dy>p.w*2&&dy<CHUNK-.5
       }
-      data={props:props.filter(p=>!p.bake),canvas:groundBlock(m,art,ground,i,j,props)}
+      data={props:props.filter(p=>!p.bake),details:props.filter(p=>p.bake)}
     }else cache.delete(k)
     cache.set(k,data)
     while(cache.size>capacity)cache.delete(cache.keys().next().value)
@@ -234,6 +225,12 @@ export function landscape(art){
       const b=block(m,x,y),px=c.ox+x*CHUNK*c.u,py=c.oy+y*CHUNK*c.u*TY
       const w=c.u*CHUNK,h=w*TY
       if(px<c.w&&px+w>=0&&py<c.h&&py+h>=0){
+        // A tree can protrude into view from an adjacent block. Keep its
+        // world position, but wait until the floor itself is visible to paint.
+        if(!b.canvas){
+          b.canvas=groundBlock(m,art,ground,x,y,b.details)
+          b.details=null
+        }
         ctx.drawImage(b.canvas,2,2,b.canvas.width-4,b.canvas.height-4,px-.36,py-.36,w+.72,h+.72)
       }
       items.push(...b.props)

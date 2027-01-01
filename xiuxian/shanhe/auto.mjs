@@ -102,7 +102,7 @@ function chooseRoute(g){
   }
   if(t===a.anchor&&dist(h,t)<.05)a.route=null
   if(!inside(g,h)&&t!==a.anchor)a.route=null
-  if(inside(g,h)&&(!a.route||a.route.target.lastSeenId!=null)){
+  if(inside(g,h)&&(!a.route||a.route.target===a.anchor||a.route.target.lastSeenId!=null)){
     const search=a.route
     a.route=nearestRoute(g)
     if(!a.route&&search&&dist(h,search.target)>.05)a.route=search

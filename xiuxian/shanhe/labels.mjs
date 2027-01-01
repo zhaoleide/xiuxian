@@ -1,0 +1,138 @@
+import {project,TY} from './scenery.mjs'
+import {dist,clamp} from './path.mjs'
+import {pointsOfInterest} from './activities.mjs'
+import {objective} from './stories.mjs'
+
+export const tierColors=['#e3dcd0','#a5eb97','#8fdaff','#d9a3ff','#ffb761','#ffe585']
+// Reuse outlined glyphs, especially for repeated damage rolls. The bounded
+// cache also limits memory after long journeys across several maps.
+const captions=new Map()
+function caption(c,s,x,y,size=14,color='#fff3ce',weight=600){
+  const key=[s,size,color,weight].join('/')
+  let v=captions.get(key)
+  if(!v){
+    const font=weight+' '+size+'px "Noto Serif CJK SC","Songti SC",SimSun,serif'
+    c.font=font
+    const width=Math.ceil(c.measureText(s).width)+12
+    v=document.createElement('canvas')
+    v.width=width;v.height=size*2+8
+    const ink=v.getContext('2d')
+    ink.font=font;ink.textAlign='center';ink.lineJoin='round';ink.lineWidth=3.25
+    ink.strokeStyle='#101510dd';ink.strokeText(s,width/2,size+4)
+    ink.fillStyle=color;ink.fillText(s,width/2,size+4)
+    if(captions.size>=256)captions.delete(captions.keys().next().value)
+    captions.set(key,v)
+  }
+  c.drawImage(v,Math.round(x-v.width/2),Math.round(y-size-4))
+}
+const bossHint={horn:'引它撞上石柱',magma:'躲到岩脊上',ape:'躲入蓝色岩棚',dragon:'靠近潮眼',hydra:'蓄力时斩毒囊'}
+const badge={shoal:'渡',secret:'秘',event:'缘',trial:'试',station:'驿',spring:'泉',exit:'行',loot:'剑',practice:'武',wind:'宝',objective:'！'}
+function marker(c,p,x,y,size,color){
+  c.save()
+  c.translate(x,y)
+  c.rotate(Math.PI/4)
+  c.fillStyle='#182323df';c.fillRect(-size*.55,-size*.55,size*1.1,size*1.1)
+  c.lineWidth=1.2;c.strokeStyle=color;c.strokeRect(-size*.57,-size*.57,size*1.14,size*1.14)
+  c.rotate(-Math.PI/4)
+  caption(c,p,0,size*.31,Math.round(size*.8),color)
+  c.restore()
+}
+function placeNames(c,cam,g,size){
+  const quest=objective(g)?.id
+  for(const p of pointsOfInterest(g)){
+    if(p.type==='boss'||p.id==='sentry'||p.type==='landmark'||p.type==='station'&&dist(g.hero,p)<4)continue
+    if(g.p.timers[p.id]&&p.minor||p.type==='wind'&&g.p.chapter.wind)continue
+    if(p.type==='practice'&&g.practice&&dist(p,g.practice)<1)continue
+    if(p.type==='spring'&&g.mode==='trial')continue
+    const pt=project(cam,p)
+    const offset={shoal:.8,secret:6,trial:3.45,exit:4.25,station:.45,practice:2.3,leave:.65,spring:3.6,loot:1.6}
+    const x=pt.x,y=pt.y-cam.u*(offset[p.type]??(p.minor?1.1:2.23))
+    if(p.type==='spring'&&g.mode==='secret'&&(dist(g.hero,p)<4||g.auto?.active))continue
+    if(x<28||x>cam.w-28||y<15||y>cam.h+18||p.minor&&dist(p,g.hero)>7)continue
+    if(p.type==='station'&&p.id!=='forge'&&dist(p,g.hero)<8)continue
+    const main=p.id===quest
+    const color=main?'#ffe18b':p.type==='secret'?'#acfff7':p.type==='event'?'#ffc884':p.minor?'#cce7ad':'#fff0bd'
+    if(main||badge[p.type]&&!p.minor)marker(c,main?'！':badge[p.type],x,y-size*1.78+Math.sin(g.time*3)*1.5,size,color)
+    caption(c,p.name,x,y,p.minor?size-2:size,color)
+  }
+}
+function bar(c,x,y,w,frac,color){
+  const left=Math.round(x-w*.5)
+  c.fillStyle='#130c0ce0';c.fillRect(left-1,y-1,w+2,6)
+  c.fillStyle='#472524';c.fillRect(left,y,w,4)
+  c.fillStyle=color;c.fillRect(left,y,w*clamp(frac,0,1),4)
+  c.fillStyle='#ffffff45';c.fillRect(left,y,w,1)
+}
+function units(c,cam,g,size){
+  const u=cam.u,occupied=[]
+  const priority=e=>e===g.target||e===g.hover||e.boss?3:e.elite||e.nest?2:0
+  const set=g.enemies.filter(e=>e.hp>0&&dist(e,g.hero)<Math.max(cam.w,cam.h/TY)/u)
+    .sort((a,b)=>priority(b)-priority(a)||a.y-b.y)
+  const crowd=set.length>12||set.length>=5&&g.time-g.lastFight<2
+  for(const e of set){
+    const {x,y}=project(cam,e)
+    if(x<-60||x>cam.w+60||y<-30||y>cam.h+120)continue
+    const dz=(e.boss?3.25:e.kind==='rider'?2.96:e.dummy||e.elite||e.nest?2.54:1.97)*u
+    let py=Math.round(y-dz)
+    const strong=priority(e)
+    if(!e.dummy)bar(c,x,py,e.boss?107:e.elite||e.nest?68:crowd?32:44,e.hp/e.maxHp,e.exposedUntil>g.time?'#ffcc73':e.elite?'#e98649':'#df5646')
+    if(e.shock){
+      c.fillStyle='#daecff';c.strokeStyle='#5234aa';c.lineWidth=1
+      for(let j=0;j<e.shock;j++){
+        c.beginPath();c.arc(x+(j-.5*(e.shock-1))*9,py+9,3.4,0,6.29);c.fill();c.stroke()
+      }
+    }
+    if(e.exposedUntil>g.time)caption(c,'破绽',x,py+size*1.43,size,'#fff494')
+    else if(e.windup?.kind==='venom')caption(c,'毒囊 '+Math.ceil(e.windup.sacHp),x,py+size*1.43,size,'#fcce65')
+    else if(e.windup?.kind==='whistle')caption(c,'哨声',x,py+size*1.43,size,'#ffd267')
+    if(!strong&&!e.dummy&&(crowd||occupied.some(p=>Math.abs(p.x-x)<98&&Math.abs(p.y-py)<26)))continue
+    if(strong)while(occupied.some(p=>Math.abs(p.x-x)<100&&Math.abs(p.y-py)<18))py-=19
+    occupied.push({x,y:py})
+    const color=e.dummy?'#e5c593':e.boss?'#ffd59a':e.elite?'#ffbe65':'#ffe4cd'
+    const text=e.dummy?e.name:e.level+'  '+e.name
+    caption(c,text,x,py-5,strong?size:Math.max(12,size-2),color)
+    if(e.boss&&!e.guardian&&e.aggro&&g.mode==='field'&&e.windup)caption(c,bossHint[e.kind],x,py-size-9,size-1,'#ffdf84')
+  }
+}
+function numbers(c,cam,g,size){
+  if(g.noNumbers)return
+  const occupied=[]
+  for(let j=g.effects.length-1;j>=0&&occupied.length<26;j--){
+    const f=g.effects[j]
+    const hurt=f.kind==='hurt',drop=f.kind==='reward'
+    if(!(drop||hurt||f.kind==='hit'||f.kind==='miss'))continue
+    const k=(g.time-f.start)/f.duration
+    if(k<0||k>1||drop&&!f.label&&g.enemies.length>6)continue
+    c.globalAlpha=clamp(3*(1-k),0,1)
+    const p=project(cam,f)
+    const x=p.x+Math.sin(f.x*8+f.start*13)*14
+    let y=p.y-cam.u*(drop?.81:2.32)-k*42
+    if(x<0||x>cam.w||y>cam.h+80)continue
+    const gap=size+(f.crit?12:5)
+    for(let i=0;i<5&&occupied.some(v=>Math.abs(v.x-x)<39&&Math.abs(v.y-y)<gap);i++)y-=gap
+    occupied.push({x,y})
+    if(drop)caption(c,f.label||('经验 +'+f.xp),x,y,size-1,f.label?tierColors[f.tier]:'#d6f4b4')
+    else caption(c,f.kind==='miss'?'闪避':(hurt?'−':'')+f.amount,x,y,
+      size+(f.crit?11:hurt?5:2),f.kind==='miss'?'#a2ffff':hurt?'#ff9181':f.crit?'#ffd966':'#fffaf0')
+  }
+  c.globalAlpha=1
+}
+export function labels(c,cam,g){
+  if(!g.p.explored)return
+  const size=clamp(Math.round(cam.h/49),14,19)
+  c.save();c.textAlign='center';c.lineJoin='round'
+  placeNames(c,cam,g,size)
+  units(c,cam,g,size)
+  const h=g.hero,pt=project(cam,h)
+  if(h.hp<h.maxHp||g.mode!=='field'||g.auto?.active){
+    bar(c,pt.x,Math.round(pt.y-2.4*cam.u),56,h.hp/h.maxHp,'#76e1a4')
+    const debuff=h.freezeUntil>g.time?'冰冻':h.rootUntil>g.time?'束缚':h.poisonUntil>g.time?'中毒':h.slowUntil>g.time?'缓速':''
+    if(debuff)caption(c,debuff,pt.x,pt.y-2.4*cam.u-4,size-1,'#c1e7fa')
+  }
+  for(const z of g.hazards)if(z.safe){
+    const {x,y}=project(cam,z)
+    caption(c,z.kind==='ward'?'护心':'安全',x,y+3,size-1,'#cbffff')
+  }
+  numbers(c,cam,g,size)
+  c.restore()
+}

@@ -1,6 +1,7 @@
 import {dist,nearest} from './path.mjs'
 import {location} from './world.mjs'
 import {eventAction,startEvent,practice,claim,rematch,endPractice} from './stories.mjs'
+import {shoals,crossShoal} from './tide.mjs'
 import {swordName} from '../src/gear.mjs'
 
 export const gradeName=['凡品','灵品','玄品','地品','天品','仙品']
@@ -57,7 +58,7 @@ export function tickVillages(g){
 }
 export function pointsOfInterest(g){
   const {map,p}=g
-  let points=map.pois
+  let points=map.id==='yan'?[...map.pois,...shoals(g)]:map.pois
   if(g.event?.point)points=[g.event.point,...points]
   if(map.id==='he'&&p.pendingSword){
     const q=location(map,'boss-he')
@@ -65,13 +66,14 @@ export function pointsOfInterest(g){
   }
   return points
 }
+const reach=q=>q.type==='objective'?3.5:q.type==='shoal'?2:4.4
 export function nearestInteraction(g){
   const {p,hero:h}=g
   let d=Infinity,result
   for(const q of pointsOfInterest(g)){
     if(q.type==='boss'||q.type==='landmark'&&!['stoneBridge','sentry'].includes(q.id))continue
     const range=dist(h,q)
-    if(range>4.4||!g.visible(h,q))continue
+    if(range>reach(q)||!g.visible(h,q))continue
     if(q.id==='objective'&&range<3.5||q.type==='loot'&&range<3.5)return q
     const score=range+(q.type==='station'?5:0)+(q.minor?1:0)
     if(score>=d||q.type==='wind'&&p.chapter.wind||q.minor&&p.timers[q.id])continue
@@ -139,9 +141,9 @@ function gather(g,q){
 export function interact(g,id,choice){
   if(g.auto?.active)return false
   const q=id?pointsOfInterest(g).find(p=>p.id===id):nearestInteraction(g)
-  if(!q||dist(g.hero,q)>4.4||!g.visible(g.hero,q))return false
+  if(!q||dist(g.hero,q)>reach(q)||!g.visible(g.hero,q))return false
   const {p}=g
-  const manual=['loot','wind','chest','campfire','herb','practice','objective'].includes(q.type)
+  const manual=['shoal','loot','wind','chest','campfire','herb','practice','objective'].includes(q.type)
   if(!choice&&!manual){
     g.open=q
     return true
@@ -149,6 +151,10 @@ export function interact(g,id,choice){
   let done=true
   switch(q.type){
     case 'objective':done=eventAction(g);break
+    case 'shoal':
+      done=crossShoal(g,q)
+      if(!done)g.say('等招式结束或解除束缚，再踏石入阵')
+      break
     case 'event':done=choice==='begin'&&startEvent(g,q);break
     case 'loot':done=claim(g);break
     case 'story':done=choice==='learn'&&!p.chapter.qi&&practice(g,q,true);break
