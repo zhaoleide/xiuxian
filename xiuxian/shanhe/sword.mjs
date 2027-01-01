@@ -51,10 +51,15 @@ export function prepareSword(g,s,point,dir) {
         if (e.hp<=0 || !g.enemies.includes(e) || distance(h,e)>range || !grounded(g,h,e)) return false
         if (id==='s4') {
           if (h.rootUntil>g.time) return false
+          const from = position(h)
           const end = offset(h,angle(h,e),Math.max(0,distance(h,e)-.88))
-          effect(g,id,'dash',h,.24,.52,end)
-          moveTo(g,h,end)
-          if (distance(h,e)<=1.8 && g.hit(e,38,id)>0) mark(g,id,e)
+          if (!moveTo(g,h,end)) Object.assign(h,from)
+          if (distance(h,e)>1.8 || !grounded(g,h,e)) {
+            Object.assign(h,from)
+            return false
+          }
+          effect(g,id,'dash',from,.24,.52,h)
+          if (g.hit(e,38,id)>0) mark(g,id,e)
         } else {
           effect(g,id,'line',h,.25,.42,e)
           e.stunUntil = Math.max(e.stunUntil||0,g.time+.6)
@@ -76,7 +81,7 @@ export function prepareSword(g,s,point,dir) {
         }
       }
     case 's6':
-      if (!g.visible(h,point)) return
+      if (!g.visible(h,point) || ![-1,1].some(side=>g.visible(h,twinPoint(h,dir,range,side,1)))) return
       return start => twins(g,id,start,position(h),dir,range)
     case 's8': {
       if (h.rootUntil>g.time) return
@@ -123,9 +128,15 @@ export function prepareSword(g,s,point,dir) {
   }
 }
 
+function twinPoint(from,dir,range,side,i) {
+  const p = offset(from,dir,range*i/8)
+  return offset(p,dir+side*Math.PI/2,2.1*Math.sin(Math.PI*i/8))
+}
+
 // 两条折线采样同一对弧线，伤害与画面沿相同的路径。每个方向只结算一次。
 function twins(g,id,start,from,dir,range) {
   const out = new Set(), back = new Set()
+  let launched = false
   function travel(a,b,t,hits) {
     at(g,start+t,()=>{
       if (!g.visible(a,b)) return
@@ -140,14 +151,15 @@ function twins(g,id,start,from,dir,range) {
   for (const side of [-1,1]) {
     let prev = from
     for (let i=1;i<=8;i++) {
-      const p = offset(from,dir,range*i/8)
-      const next = offset(p,dir+side*Math.PI/2,2.1*Math.sin(Math.PI*i/8))
+      const next = twinPoint(from,dir,range,side,i)
       if (!g.visible(prev,next) || !g.visible(from,next)) break
+      launched = true
       travel(prev,next,(i-1)*.06,out)
       travel(next,prev,(16-i)*.06,back)
       prev = next
     }
   }
+  return launched
 }
 
 function swordArray(g,id,start,center) {

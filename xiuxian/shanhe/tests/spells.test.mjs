@@ -869,3 +869,66 @@ test('踏风在非零时刻结束后立即普攻不会被上次位移拖回', ()
   assert.equal(g.hero.x,x)
   assert.ok(target.hp<1000)
 })
+
+for (const step of [0,.3]) {
+  test('追星刺动态碰撞只前进 '+step+' 米时回到原位，退冷却且无虚假冲刺', () => {
+    const g = scene()
+    const target = wolf(g,4.2)
+    g.move = actor => {
+      actor.x += step
+      return step>0
+    }
+    perform(g,'s4',target)
+    assert.equal(g.hero.x,0)
+    assert.equal(g.hero.y,0)
+    assert.equal(remaining(g,'s4'),0)
+    assert.equal(target.hp,1000)
+    assert.deepEqual(g.hero.marks,[])
+    assert.deepEqual(g.effects,[])
+  })
+}
+
+test('追星刺动态碰撞后已进入攻击范围，按实际落点画冲刺并命中留印', () => {
+  const g = scene()
+  const target = wolf(g,4.2)
+  g.move = actor => {
+    actor.x = 2.8
+    return true
+  }
+  perform(g,'s4',target)
+  const dash = g.effects.find(f=>f.kind==='dash')
+  assert.equal(dash.x,0)
+  assert.equal(dash.tx,2.8)
+  assert.equal(g.hero.x,2.8)
+  assert.ok(remaining(g,'s4')>0)
+  assert.ok(target.hp<1000)
+  assert.equal(g.hero.marks[0].x,4.2)
+})
+
+for (const id of ['s6','t10']) {
+  test('窄通道 '+id+' 所有轨迹均被拦截时不消耗冷却', () => {
+    const g = scene(skill(id).school)
+    const target = wolf(g,4)
+    equip(g,id)
+    g.visible = (a,b) => Math.abs(a.y)<.6 && Math.abs(b.y)<.6
+    assert.equal(cast(g,id,target),false)
+    assert.equal(remaining(g,id),0)
+    assert.ok(!g.hero.action)
+    advance(g,2)
+    assert.equal(target.hp,1000)
+    assert.deepEqual(g.effects,[])
+  })
+
+  test('窄通道 '+id+' 前摇中封住全部轨迹时退还冷却', () => {
+    const g = scene(skill(id).school)
+    const target = wolf(g,4)
+    equip(g,id)
+    assert.equal(cast(g,id,target),true)
+    g.visible = (a,b) => Math.abs(a.y)<.6 && Math.abs(b.y)<.6
+    advance(g,skill(id).windup)
+    assert.equal(remaining(g,id),0)
+    advance(g,2)
+    assert.equal(target.hp,1000)
+    assert.deepEqual(g.effects,[])
+  })
+}

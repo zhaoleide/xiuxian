@@ -106,7 +106,7 @@ export function prepareThunder(g,s,point,dir) {
     case 't10': {
       if (!g.visible(h,point)) return
       const end = clip(g,h,offset(h,dir,range))
-      if (distance(h,end)<.1) return
+      if (distance(h,end)<.1 || !g.visible(h,dragonPoint(h,dir,distance(h,end),1))) return
       return start => dragon(g,id,start,position(h),dir,distance(h,end))
     }
     case 't11': {
@@ -142,13 +142,17 @@ function wave(g,id,start,center,range) {
   }
 }
 
+function dragonPoint(from,dir,range,i) {
+  const p = offset(from,dir,range*i/12)
+  return offset(p,dir+Math.PI/2,Math.sin(i*Math.PI/3)*.82)
+}
+
 function dragon(g,id,start,from,dir,range) {
   const hits = new Set()
   let prev = from
   for (let i=1;i<=12;i++) {
     const a = prev
-    const p = offset(from,dir,range*i/12)
-    const b = offset(p,dir+Math.PI/2,Math.sin(i*Math.PI/3)*.82)
+    const b = dragonPoint(from,dir,range,i)
     if (!g.visible(a,b) || !g.visible(from,b)) break
     at(g,start+(i-1)*.08,()=>{
       effect(g,id,'dragon',a,.25,1.6,b)
@@ -160,6 +164,7 @@ function dragon(g,id,start,from,dir,range) {
     })
     prev = b
   }
+  return prev !== from
 }
 
 function judgement(g,id,targets) {
