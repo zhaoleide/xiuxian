@@ -5,7 +5,7 @@ import {mark,stepMarks,recall} from '../src/marks.mjs'
 
 function world(){
   return {hero:{pos:[0,0,0],hp:8,maxHp:100},enemies:[],chapter:{},equipment:{},marks:[],
-    potions:2,defeated:[],checkpoint:'village',recallCd:0,zone:'bridge'}
+    potions:0,defeated:[],checkpoint:'village',recallCd:0,zone:'bridge'}
 }
 test('rescueBeforeQuest',()=>{
   const w=world()
@@ -17,7 +17,7 @@ test('rescueBeforeQuest',()=>{
   assert.equal(w.equipment.tassel,'thunder')
   assert.equal(w.chapter.qi,true)
   assert.equal(w.checkpoint,'forge')
-  assert.equal(w.potions,3)
+  assert.equal(w.potions,1)
 })
 test('markLimit across frames of one swing',()=>{
   const w=world()
@@ -41,4 +41,12 @@ test('recallLine',()=>{
   assert.equal(w.recallCd,2000)
   w.hero.pos[0]=10
   assert.deepEqual(events[0].end,[0,0,0])
+})
+test('taking medicine at the village is capped, rest retains a full pouch',()=>{
+  const w=world()
+  w.potions=3
+  progress(w,{kind:'accept'})
+  progress(w,{kind:'rest'})
+  assert.equal(w.potions,3)
+  assert.equal(w.hero.hp,100)
 })

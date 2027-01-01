@@ -1,3 +1,4 @@
+import {createBeast} from './beast.mjs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
@@ -26,8 +27,19 @@ function shadow(){
   return new T.CanvasTexture(c)
 }
 const shade=shadow()
-export function human(model){
+export function human(model,actor){
   const body=clone(model.scene),mixer=new T.AnimationMixer(body)
+  if(actor.kind!=='hero'){
+    const palette=actor.kind==='handler'?['#51151d','#211d2a']:actor.id==='ling'?['#d36d40','#652b36']:['#735231','#4e3929']
+    body.traverse(o=>{
+      if(!o.isMesh)return
+      o.material=o.material.clone()
+      if(['Hemp','Flax','Seam'].includes(o.material.name))o.material.color.set(palette[0])
+      if(['Slate','Cloud fabric','Surf'].includes(o.material.name))o.material.color.set(palette[1])
+      if(actor.kind==='npc'&&['Steel','Silver'].includes(o.material.name))o.visible=false
+    })
+    body.scale.set(actor.id==='smith'?1.3:1,actor.id==='ling'?.93:1,1)
+  }
   const actions=Object.fromEntries(model.animations.map(c=>[c.name,mixer.clipAction(c)]))
   let current
   return {body, animate(actor,time,dt){
@@ -88,14 +100,18 @@ export async function createView(canvas){
     const visible=new Set([world.hero,...world.enemies,...(world.npcs||[])])
     for(const [a,r] of actors)if(!visible.has(a)){
       scene.remove(r.root,r.blob);actors.delete(a)
+      r.blob.geometry.dispose();r.blob.material.dispose()
+      if(['wolf','boss'].includes(a.kind))r.body.traverse(o=>o.geometry?.dispose())
+      else if(a.kind!=='hero')r.body.traverse(o=>o.material?.dispose())
     }
     for(const a of visible){
       let r=actors.get(a)
       if(!r){
-        r=human(model)
+        r=['wolf','boss'].includes(a.kind)?createBeast(a.kind==='boss'):human(model,a)
         r.root=new T.Group();r.root.add(r.body)
         r.blob=new T.Mesh(new T.PlaneGeometry(1.65,1.03),new T.MeshBasicMaterial({transparent:true,map:shade,depthWrite:false}))
         r.blob.rotation.x=-Math.PI/2
+        if(a.kind==='boss')r.blob.scale.set(2.7,4.2,1)
         actors.set(a,r);scene.add(r.root,r.blob)
       }
       r.root.position.fromArray(a.pos)

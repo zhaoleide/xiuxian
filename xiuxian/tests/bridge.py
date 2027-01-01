@@ -35,9 +35,30 @@ def test_bridge_pointer(browser, size):
     page.close()
 
 
+def test_blur(browser):
+    page, errors = open_game(browser,(1280,720))
+    page.keyboard.down('j')
+    page.wait_for_function("__test.snapshot().hero.action==='Slash1'")
+    paused = page.evaluate("""() => {
+        window.dispatchEvent(new Event('blur'))
+        const {timeMs, strikeId} = __test.snapshot()
+        return {timeMs, strikeId}
+    }""")
+    assert page.evaluate("__test.snapshot().paused")
+    page.keyboard.up('j')
+    page.locator('[data-act="close"]').click()
+    page.wait_for_function("t=>__test.snapshot().timeMs > t+1200", arg=paused["timeMs"])
+    resumed=page.evaluate("__test.snapshot()")
+    assert not resumed['hero']['action'] and resumed['strikeId']==paused['strikeId'], (paused, resumed['hero'])
+    assert not errors, errors
+    print('PASS blur clears held attack')
+    page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--enable-unsafe-swiftshader'])
         for size in [(1280, 720), (1440, 900)]:
             test_bridge_pointer(browser, size)
+        test_blur(browser)
         browser.close()
