@@ -1,6 +1,6 @@
 import {angle,distance,offset,position} from './spell-state.mjs'
 import {action,circle,damage,freeze,inHazard,interrupt,lane,poison,slide,slow,summonPair,warn,zone} from './danger.mjs'
-import {aimLeader,expose,releaseLeader,strikesPillar} from './leaders.mjs'
+import {aimLeader,canBite,expose,releaseLeader,strikesPillar,usesBite} from './leaders.mjs'
 
 const reach = {
   wolf:3.6,boar:5,bamboo:5.5,archer:8,clam:1.9,horn:10,
@@ -16,6 +16,7 @@ const ranged = new Set([
 
 export function inRange(g,e,d) {
   if (!g.visible(e,g.hero)) return false
+  if (usesBite(e)) return canBite(g,e)
   if (e.kind==='handler' && !e.called) return d<=8
   if (e.kind==='general' && !(e.commandUntil>g.time)) return d<=8
   if (e.kind==='croc' && !e.ambushed) return d<=4.5 && g.straight(e,g.hero)
@@ -60,7 +61,9 @@ export function aim(g,e,d) {
       return h
     }
     case 'guardian': return warn(g,e,'shield',1.05,1.8,circle(e,2.2))
-    case 'boulder': return warn(g,e,'roll',.85,2.85,lane(e,offset(e,e.dir,d+4),1))
+    case 'boulder':
+      if (Number.isFinite(e.slopeDir)) e.dir = e.slopeDir
+      return warn(g,e,'roll',.85,2.85,lane(e,offset(e,e.dir,d+4),1))
     case 'general':
       if (e.commandUntil>g.time) return warn(g,e,'strike',.58,1.55,circle(e,2.05))
       return warn(g,e,'command',.86,1.1,{...circle(e,6),harmless:true})
@@ -110,6 +113,7 @@ export function aim(g,e,d) {
 
 function rush(g,e,h) {
   if (e.rootUntil>g.time) return
+  if (h.kind==='roll') e.rolled = true
   const leap = ['pounce','ambush','slam'].includes(h.kind)
   const remaining = leap ? Math.max(.01,distance(e,h)-.8) : Math.hypot(h.tx-e.x,h.ty-e.y)
   const speed = leap ? remaining/.28 : h.kind==='roll' ? 4.5 : h.kind==='dive' ? 16 : e.boss ? 14 : 10

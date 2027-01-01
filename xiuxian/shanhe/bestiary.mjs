@@ -57,9 +57,9 @@ export const bestiary = Object.entries(regions).flatMap(([region,rows])=>
   rows.map(([kind,name,hp,speed,damage],i)=>({kind,name,region,elite:i===6,boss:i===7,hp,speed,damage})))
 const byKind = new Map(bestiary.map(def=>[def.kind,def]))
 
-export function makeEnemy(kind,id,{x,y},level=1) {
+export function makeEnemy(kind,id,{x,y,slopeDir},level=1) {
   const def = byKind.get(kind)
   const hp = Math.round(def.hp*(1+.04*(level-1)))
   const damage = Math.round(def.damage*(1+.028*(level-1)))
-  return {...def,id,level,x,y,home:{x,y},hp,maxHp:hp,damage,dir:0,moving:false,aggro:false}
+  return {...def,id,level,x,y,home:{x,y},hp,maxHp:hp,damage,slopeDir,dir:0,moving:false,aggro:false}
 }

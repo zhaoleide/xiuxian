@@ -838,3 +838,171 @@ test('四十种敌人在可达距离内能对静止玩家造成威胁，死亡�
   }
   assert.deepEqual(idle,[])
 })
+
+for (const variant of ['守关','断尽九囊']) {
+  function biteAt(d) {
+    const g = arena('hydra',d)
+    if (variant==='守关') {
+      g.mode = 'secret'
+      g.e.guardian = true
+    } else g.e.severed = 0x1ff
+    return g
+  }
+  test(variant+'泽蛟咬击要先靠近，隔河不能起手',()=>{
+    const g = biteAt(2)
+    rect(g.map,41,40,.5,96,WATER)
+    run(g,1.4)
+    assert.ok(!g.e.windup && !g.hits.length)
+    const far = biteAt(6)
+    const h = windup(far)
+    assert.equal(h.kind,'bite')
+    assert.ok(dist(far.hero,far.e)<=2.5)
+  })
+  test(variant+'泽蛟咬击蓄力后被河道隔断或离开近战范围不能命中',()=>{
+    for (const cause of ['river','distance']) {
+      const g = biteAt(2)
+      windup(g)
+      if (cause==='river') rect(g.map,41,40,.5,8,WATER)
+      else g.hero.x += 1
+      release(g)
+      assert.equal(g.hits.length,0,cause)
+    }
+  })
+}
+
+test('泽蛟喷毒仍能隔着无遮挡的窄河命中远处玩家',()=>{
+  const g = arena('hydra',6)
+  rect(g.map,43,40,2,96,WATER)
+  const w = release(g)
+  assert.ok(w.kind==='venom' && g.e.x===40 && g.hero.poisonUntil>g.time)
+})
+
+function homebound() {
+  const g = arena('bandit',35)
+  Object.assign(g.e,{x:50,hp:8,aggro:true})
+  return g
+}
+
+test('返巢绕开村庄，不穿越安全区或跳回巢穴',()=>{
+  const g = homebound()
+  g.safe = p=>Math.abs(p.x-45)<1.5 && Math.abs(p.y-40)<2
+  const detour = {...g.map,tiles:g.map.tiles.slice()}
+  rect(detour,45,40,4,5)
+  g.path = (a,b,limit,options)=>route(options?.avoidSafe ? detour : g.map,a,b,limit)
+  let wentAround = false
+  for (let i=0;i<180;i++) {
+    const prev = {x:g.e.x,y:g.e.y}
+    step(g)
+    assert.ok(!g.safe(g.e) && dist(prev,g.e)<.2)
+    if (Math.abs(g.e.y-40)>2) wentAround = true
+  }
+  assert.ok(wentAround && dist(g.e,g.e.home)<.1)
+  assert.ok(!g.e.returning && g.e.hp===g.e.maxHp)
+})
+
+test('返巢旧路线受阻时重新寻路，沿可走的绕路脱困',()=>{
+  const g = homebound()
+  let blocked = false
+  g.safe = p=>blocked && Math.abs(p.x-45)<1 && Math.abs(p.y-40)<1
+  const detour = {...g.map,tiles:g.map.tiles.slice()}
+  rect(detour,45,40,3,3)
+  g.path = (a,b,limit,options)=>route(blocked && options?.avoidSafe ? detour : g.map,a,b,limit)
+  step(g)
+  blocked = true
+  let wentAround = false
+  for (let i=0;i<180;i++) {
+    step(g)
+    assert.ok(!g.safe(g.e))
+    if (Math.abs(g.e.y-40)>1) wentAround = true
+  }
+  assert.ok(wentAround && dist(g.e,g.e.home)<.1 && !g.e.returning)
+})
+
+test('返巢完全无路可走时有限时复位，恢复可受击状态',()=>{
+  const g = homebound()
+  rect(g.map,45,40,1,96,WATER)
+  g.path = (a,b,limit)=>route(g.map,a,b,limit)
+  run(g,1)
+  assert.ok(g.e.returning && g.e.hp===8)
+  run(g,4)
+  assert.ok(!g.e.returning && dist(g.e,g.e.home)<.1 && g.e.hp===g.e.maxHp)
+  g.hero.x = 41
+  assert.ok(enemyHit(g,g.e,20,'basic')>0)
+})
+
+function disengage(g) {
+  g.hero.x = 76
+  run(g,2)
+  assert.ok(!g.e.aggro && !g.e.returning && dist(g.e,g.e.home)<.1 && g.e.hp===g.e.maxHp)
+}
+
+test('同一鳄妖返巢后再次伏击，第二次接敌仍有突袭伤害',()=>{
+  const g = arena('croc',3)
+  release(g)
+  run(g,.4)
+  assert.equal(g.hits.length,1)
+  g.e.hp -= 12
+  disengage(g)
+  g.hero.x = 43
+  const second = release(g)
+  run(g,.4)
+  assert.equal(second.kind,'ambush')
+  assert.equal(g.hits[0].loss,g.hits[1].loss)
+})
+
+test('龙王脱战后重新从涨潮开始，不保留上次退潮待发的扫尾',()=>{
+  const g = arena('dragon',1.5)
+  assert.equal(release(g).kind,'tide')
+  disengage(g)
+  g.hero.x = 41.5
+  assert.equal(windup(g).kind,'tide')
+})
+
+test('沙将军撤出战斗清除盾墙和发令间隔，重新接敌可以再次号令',()=>{
+  const g = arena('general',4)
+  release(g)
+  disengage(g)
+  g.hero.x = 44
+  assert.equal(enemyHit(g,g.e,20,'basic'),20)
+  assert.equal(windup(g).kind,'command')
+})
+
+test('返巢不刷新驭狼人哨声、雷角兽半血援军和泥偶分裂的次数',()=>{
+  for (const kind of ['handler','horn','golem']) {
+    const g = arena(kind,2)
+    g.e.hp = g.e.maxHp/2
+    run(g,1.8)
+    assert.equal(g.enemies.length,3,kind)
+    g.enemies = [g.e]
+    disengage(g)
+    g.hero.x = 42
+    g.e.hp = g.e.maxHp/2
+    run(g,2)
+    assert.equal(g.enemies.length,1,kind)
+  }
+})
+
+test('滚石怪偏离玩家沿坡向南碾压，落地再绕往坡上对齐下一次碾压',()=>{
+  const g = arena('boulder',4)
+  g.e.slopeDir = Math.PI/2
+  const w = windup(g)
+  assert.ok(Math.abs(w.tx-40)<.01 && w.ty>46 && !inHazard(w,g.hero))
+  release(g)
+  until(g,()=>!g.e.rush)
+  assert.ok(Math.abs(g.e.x-40)<.01 && g.e.y>46 && !g.hits.length)
+  until(g,()=>g.hits.length,8)
+  assert.ok(g.hits[0].source==='boulder' && g.e.y<=g.hero.y)
+})
+
+test('滚石营地的正东坡向零弧度有效，预警与碰撞都按下坡路线',()=>{
+  const g = arena('boulder',0)
+  g.hero.y = 44
+  g.e = makeEnemy('boulder',1,{x:40,y:40,slopeDir:0},1)
+  g.enemies = [g.e]
+  rect(g.map,43,40,1,3)
+  const w = windup(g)
+  assert.ok(w.tx>46 && Math.abs(w.ty-40)<.01)
+  release(g)
+  until(g,()=>!g.e.rush)
+  assert.ok(g.e.x>42 && g.e.x<43 && g.e.y===40 && !g.hits.length)
+})

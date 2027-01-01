@@ -1,6 +1,10 @@
 import {angle,distance,offset,position} from './spell-state.mjs'
 import {action,circle,damage,freeze,inHazard,interrupt,lane,poison,slide,summonPair,warn,zone} from './danger.mjs'
 
+const biteRange = 2.35
+export const usesBite = e=>e.kind==='hydra' && (e.guardian || e.severed===0x1ff)
+export const canBite = (g,e)=>distance(e,g.hero)<=biteRange && g.straight(e,g.hero)
+
 export function aimLeader(g,e,d) {
   if (e.kind==='horn') {
     const end = offset(e,e.dir,d+2.6)
@@ -8,7 +12,7 @@ export function aimLeader(g,e,d) {
   } else if (e.kind==='magma') {
     warn(g,e,'fissure',1.05,3.2,{...lane(e,offset(e,e.dir,d+2),1),target:position(g.hero)})
   } else if (e.kind==='hydra') {
-    if (e.guardian || e.severed===511) return warn(g,e,'bite',.8,2.2,circle(g.hero,1.4))
+    if (usesBite(e)) return warn(g,e,'bite',.8,2.2,{...circle(e,biteRange),dir:e.dir,halfAngle:1.12})
     let head = e.head ?? -1
     do head = (head+1)%9
     while (e.severed & (1<<head))
@@ -63,8 +67,10 @@ export function releaseLeader(g,e,h) {
       })
     }
     expose(g,e,2.5)
-  } else if (h.kind==='venom' || h.kind==='bite') {
-    if (inHazard(h,g.hero) && g.visible(h,g.hero) && damage(g,e)>0 && h.kind==='venom') poison(g,e)
+  } else if (h.kind==='bite') {
+    if (inHazard(h,g.hero) && canBite(g,e)) damage(g,e)
+  } else if (h.kind==='venom') {
+    if (inHazard(h,g.hero) && g.visible(h,g.hero) && damage(g,e)>0) poison(g,e)
   } else if (h.kind==='icicles') {
     if (inHazard(h,g.hero) && damage(g,e)>0 && !e.guardian) freeze(g,1.05)
     expose(g,e,2.45)

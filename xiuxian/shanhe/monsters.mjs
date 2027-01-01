@@ -38,17 +38,64 @@ export function enemyHit(g,e,amount,source) {
   return amount
 }
 
+function pathHome(g,e) {
+  if (!g.path) return []
+  const options = {avoidSafe:true}
+  const path = g.path(e,e.home,9500,options)
+  if (path) return path.slice()
+  // 靠近村口时，怪物可能已在寻路栅格的额外留白里。向外退一步再寻路。
+  const outside = offset(e,angle(e.home,e),1.25)
+  if (!g.safe(outside) && g.straight(e,outside)) {
+    const around = g.path(outside,e.home,9500,options)
+    if (around) return [outside,...around]
+  }
+  return []
+}
+
+function followHomePath(g,e,dt) {
+  if (e.rootUntil>g.time) return
+  // 寻路用禁入安全区的地图。只在当前路段确实受阻时重算，不能按
+  // 到巢穴的直线距离判定停滞，因为正常绕行也可能暂时远离巢穴。
+  const back = e.homeward ??= {blocked:0,retry:1}
+  if (!back.path || back.blocked>=back.retry) {
+    back.path = pathHome(g,e)
+    back.retry = back.blocked+1
+  }
+  while (back.path.length && distance(e,back.path[0])<.001) back.path.shift()
+  const next = back.path[0] ?? e.home
+  const before = distance(e,next)
+  pursue(g,e,next,e.speed*dt*1.35)
+  if (distance(e,next)<before-.00001) {
+    back.blocked = 0
+    back.retry = 1
+    return
+  }
+  back.blocked += dt
+  // 完全断路时结束脱战回收，保留同一实例与奖励标记。
+  if (back.blocked>=3 && !g.safe(e.home) && g.walkable(e.home.x,e.home.y)) {
+    Object.assign(e,e.home)
+    e.moving = false
+  }
+}
+
+function resetEncounter(e) {
+  // called、enraged 和 split 按实例限次，回巢不补充援军。
+  Object.assign(e,{
+    hp:e.maxHp,moving:false,detour:null,homeward:null,
+    action:null,actionStart:0,actionEnd:0,nextAttack:0,
+    stunUntil:0,exposedUntil:0,slowUntil:0,rootUntil:0,armorBreakUntil:0,shock:0,shockUntil:0,
+    shieldUntil:0,commandUntil:0,fogUntil:0,iceUntil:0,flankUntil:0,sidestepped:0,
+    ambushed:false,tailReady:false,severed:0,head:-1,rolled:false
+  })
+}
+
 function returnHome(g,e,dt) {
   interrupt(g,e)
   e.aggro = false
   e.stuck = 0
+  if (distance(e,e.home)>.05) followHomePath(g,e,dt)
   e.returning = distance(e,e.home)>.05
-  if (e.returning) pursue(g,e,e.home,e.speed*dt*1.35)
-  else {
-    e.hp = e.maxHp
-    e.exposedUntil = e.stunUntil = 0
-    e.severed = 0
-  }
+  if (!e.returning) resetEncounter(e)
 }
 
 function engage(g,e,dt) {
@@ -76,6 +123,15 @@ function flank(g,e,step) {
   const side = Math.sin(turn)<0 ? -1 : 1
   pursue(g,e,offset(g.hero,dir+side*.85,1.42),step)
   return e.moving
+}
+
+function approach(g,e) {
+  // 滚石落坡后要先绕回玩家上方，碾压本身始终顺坡，不能拐弯追人。
+  if (e.rolled && Number.isFinite(e.slopeDir)) {
+    const uphill = offset(g.hero,e.slopeDir,-3.5)
+    if (distance(e,uphill)>.45 && !g.safe(uphill) && g.straight(uphill,g.hero)) return uphill
+  }
+  return g.hero
 }
 
 function takeTurn(g,e,dt) {
@@ -110,8 +166,9 @@ function takeTurn(g,e,dt) {
     e.moving = true
     return
   }
-  if (!inRange(g,e,d)) {
-    pursue(g,e,g.hero,step)
+  const target = approach(g,e)
+  if (target!==g.hero || !inRange(g,e,d)) {
+    pursue(g,e,target,step)
     // 能看见对岸不一定能走到。短暂停追，避免锁死脱战计时和换派。
     if (g.mode==='field' && !e.moving && !(e.rootUntil>g.time)) {
       e.stuck = (e.stuck||0)+dt
