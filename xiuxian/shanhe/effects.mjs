@@ -199,6 +199,7 @@ export function inAir(c,cam,g,revealHero){
     charge(c,u,x,y,cast,sat((time-h.actionStart)/(cast.until-h.actionStart)))
   }
   const dragon=[],twins=[],sparks=[],rings=[]
+  const hitSlots=new Map()
   const compact=g.effects.length>18
   for(const f of g.effects){
     const age=time-f.start
@@ -206,7 +207,15 @@ export function inAir(c,cam,g,revealHero){
     if(f.kind==='dragon')dragon.push(f)
     else if(f.id==='s6'&&f.kind==='line')twins.push(f)
     else if(f.kind==='bolt')stormEffect(c,cam,f,age,compact)
-    else if(!f.school||f.kind==='spark')sparks.push(f)
+    else if(f.kind==='hit'){
+      // Upgrade the first impact in place, leaving combat events and labels intact.
+      const key=f.x+','+f.y+','+f.start
+      const slot=hitSlots.get(key)
+      if(slot===undefined){
+        hitSlots.set(key,sparks.length)
+        sparks.push(f)
+      }else if(f.crit&&!sparks[slot].crit)sparks[slot]=f
+    }else if(!f.school||f.kind==='spark')sparks.push(f)
     else if(f.school==='sword'||f.id==='basic'||f.id==='dodge')swordEffect(c,cam,f,age)
     else {
       // Adjacent detonations can all hit the same victim. Keep individual hit
@@ -220,15 +229,7 @@ export function inAir(c,cam,g,revealHero){
   }
   if(twins.length)twinFlight(c,cam,twins,time)
   if(dragon.length)dragonFlight(c,cam,dragon,time)
-  const hits=new Set()
-  for(const f of sparks){
-    if(f.kind==='hit'){
-      const key=f.x+','+f.y+','+f.start
-      if(hits.has(key))continue
-      hits.add(key)
-    }
-    feedback(c,cam,f,time-f.start,compact)
-  }
+  for(const f of sparks)feedback(c,cam,f,time-f.start,compact)
   if(cast||g.effects.some(f=>f.school||f.kind==='bolt'))revealHero?.()
   swordMarks(c,cam,h,time)
   if(h.shield>0){

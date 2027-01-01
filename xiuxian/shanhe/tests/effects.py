@@ -49,27 +49,31 @@ with surface() as (browser, url):
           tickSpells(g,dt)
         }
       }
-      function paint(zoom=1){
-        const c=camera(g.map,g.hero,w,h,zoom),hero=project(c,g.hero)
+      function paint(zoom=1,scene=g){
+        const c=camera(scene.map,scene.hero,w,h,zoom),hero=project(c,scene.hero)
         ctx.clearRect(0,0,w,h)
-        const before=JSON.stringify([g.effects,g.hero,g.enemies])
-        const rng=g.rng
-        g.rng=()=>{throw Error('Painting consumed combat randomness')}
-        try{onGround(ctx,c,g);inAir(ctx,c,g)} finally {g.rng=rng}
-        check(before===JSON.stringify([g.effects,g.hero,g.enemies]),'renderer changed game state')
+        const state=()=>JSON.stringify([scene.effects,scene.hero,scene.enemies])
+        const before=state(),rng=scene.rng
+        scene.rng=()=>{throw Error('Painting consumed combat randomness')}
+        try{onGround(ctx,c,scene);inAir(ctx,c,scene)} finally {scene.rng=rng}
+        check(before===state(),'renderer changed game state')
         const m=ctx.getTransform()
         check(ctx.globalAlpha===1&&ctx.globalCompositeOperation==='source-over'&&m.isIdentity,'paint state leaked')
         const rgba=ctx.getImageData(0,0,w,h).data
         const has=(i)=>rgba[i*4+3]>45
-        const area=(left,top,right,bottom)=>{
+        const area=(left,top,right,bottom,baseline)=>{
           let count=0
           for(let y=Math.round(hero.y+top*c.u);y<hero.y+bottom*c.u;y++){
-            for(let x=Math.round(hero.x+left*c.u);x<hero.x+right*c.u;x++)if(has(y*w+x))count++
+            for(let x=Math.round(hero.x+left*c.u);x<hero.x+right*c.u;x++){
+              const i=y*w+x
+              if(has(i)&&!baseline?.has(i))count++
+            }
           }
           return count
         }
         return {rgba,has,area,hero,u:c.u}
       }
+      const samePixels=(a,b)=>a.rgba.every((v,i)=>v===b.rgba[i])
       function differentShape(a,b){
         let different=0,union=0
         for(let i=0;i<w*h;i++){
@@ -97,8 +101,10 @@ with surface() as (browser, url):
         enter(g,'he','village')
         check(paint().area(-4,-6,10,4)===0,'stale charge after travel')
       }
-      const a=frame('basic',.235),b=frame('basic',.235,2)
+      const a=frame('basic',.235),b=frame('basic',.235,2),third=frame('basic',.235,3)
       check(differentShape(a,b)>.15,'first two sword cuts trace the same arc')
+      check(differentShape(a,third)>.15,'third sword cut repeats the first')
+      check(differentShape(b,third)>.15,'third sword cut repeats the second')
       const spark=frame('t4',.14),spear=frame('t7',.61)
       check(differentShape(spark,spear)>.25,'finger strike and charged spear look identical')
       const array=frame('s9',.93)
@@ -110,7 +116,7 @@ with surface() as (browser, url):
       const dragon=frame('t10',.87)
       check(dragon.area(2,-2.8,7,1)>1500,'dragon body collapsed to a thin spark')
       const replay=paint()
-      check(dragon.rgba.every((p,i)=>p===replay.rgba[i]),'paused dragon changed between frames')
+      check(samePixels(dragon,replay),'paused dragon changed between frames')
       const shieldA=frame('s3',.88),shieldB=frame('t3',.88)
       check(differentShape(shieldA,shieldB)>.18,'shields differ only by color')
       prepare('t11')
@@ -129,7 +135,10 @@ with surface() as (browser, url):
       g.hazards=[]
       for(const s of [...skills,{id:'dodge',windup:0}]){
         const f=frame(s.id,s.windup+.084)
-        check(f.area(-7,-7,12,5)>100,'missing active effect for '+s.id)
+        // Same instant and enemies, including aggro, damage impacts and shock sparks.
+        const baseline=paint(1,{...g,hero:{...g.hero,castLight:null,marks:[],shield:0},
+          effects:g.effects.filter(e=>!e.school||e.kind==='spark')})
+        check(f.area(-7,-7,12,5,baseline)>100,'missing active effect for '+s.id)
         advance(9)
         g.enemies=[] // remove the independent aggro indicator
         check(paint().area(-7,-7,12,5)===0,'expired effect on canvas for '+s.id)
@@ -139,14 +148,32 @@ with surface() as (browser, url):
         const event=paint()
         check(event.area(-3,-6,3,2)>150,'invisible trial '+kind)
       }
+      function readCaptions(){
+        const captions=[],prototype=CanvasRenderingContext2D.prototype
+        const draw=prototype.fillText
+        prototype.fillText=function(text,...args){captions.push(text);return draw.call(this,text,...args)}
+        try{labels(ctx,camera(g.map,g.hero,w,h,1),g)}finally{prototype.fillText=draw}
+        return captions
+      }
+      // Simultaneous hits share one impact but keep their individual damage labels.
+      const normal={kind:'hit',x:g.hero.x+2,y:g.hero.y,start:g.time-.08,duration:.6,
+        source:'t2',amount:19,crit:false}
+      const critical={...normal,amount:31,crit:true}
+      function impacts(...hits){
+        g.effects=hits
+        return paint()
+      }
+      const heavy=impacts(critical)
+      check(!samePixels(heavy,impacts(normal)),'critical and ordinary impacts look identical')
+      check(samePixels(heavy,impacts(critical,normal)),'ordinary hit overpainted a critical impact')
+      check(samePixels(heavy,impacts(normal,critical)),'later critical hit lost its impact')
+      const damage=readCaptions()
+      check(damage.includes('19')&&damage.includes('31'),'merged impacts lost a damage label')
       // A group kill has a single experience readout, including the enemy
       // which dropped an item. Their individual rewards remain untouched.
       g.effects=Array.from({length:4},(_,i)=>({kind:'reward',xp:13,
         x:g.hero.x+i,y:g.hero.y,start:g.time,duration:1.1,label:i===0?'玄品剑':null,tier:2}))
-      const captions=[],prototype=CanvasRenderingContext2D.prototype
-      const draw=prototype.fillText
-      prototype.fillText=function(text,...args){captions.push(text);return draw.call(this,text,...args)}
-      try{labels(ctx,camera(g.map,g.hero,w,h,1),g)}finally{prototype.fillText=draw}
+      const captions=readCaptions()
       check(captions.includes('经验 +52')&&!captions.includes('经验 +13'),'overlapping experience labels')
       check(captions.includes('玄品剑')&&g.effects.length===4,'lost loot in group kill')
       g.effects=[{kind:'dash',school:'sword',x:g.hero.x-4,y:g.hero.y,
@@ -172,4 +199,4 @@ with surface() as (browser, url):
       return failures
     }""")
     assert not failures, failures
-    print('24 skills, combo, dodge, cancellation, geometry, replay, expiry, danger rims, trial, XP, debuff and tide passed')
+    print('24 skills, 3 combo cuts, dodge, critical impacts, damage labels, cancellation, geometry, replay, expiry, danger rims, trial, XP, debuff and tide passed')
