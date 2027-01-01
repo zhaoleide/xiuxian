@@ -39,7 +39,7 @@
 - 野外缺药且气血低于四分之一时会撤退。秘境战败后重试，五分钟内两次战败会停挂。可在策略中选「安稳」「历练」「凶险」，正常换档在下一轮生效。
 - 面板会暂停，关掉面板后按提示继续。手动游玩失焦暂停。挂机只计算浏览器实际运行的时间，标签冻结、设备休眠或关页期间没有收益。重载从安全点出发，默认停挂。
 - 点右下「卷」或 Esc → 江湖行记。自动档之外有三卷手动存档。导出 JSON 可备份或跨设备、浏览器、域名、端口和本地文件迁移。导入后先核对角色再确认，载入会替换当前自动档。
-- V0.3 使用独立的本地存档。没有同名新版进度时，可读取同一站点的旧版进度副本，旧版可继续游玩。从 GitHub Pages 转到下载版时请在旧版先导出 JSON，再到新版导入。若浏览器拒绝存储，可选临时试玩，离开前务必手动导出。请避免同一存档开多个标签。
+- V0.3 使用独立的本地存档。没有同名新版进度时，可读取同一站点的旧版进度副本，原有存档会保留。旧书签会回到同一游戏首页。从 GitHub Pages 转到下载版时请在旧版先导出 JSON，再到新版导入。若浏览器拒绝存储，可选临时试玩，离开前务必手动导出。请避免同一存档开多个标签。
 
 ## 可选体验档
 
@@ -66,7 +66,7 @@ npm run shanhe --prefix xiuxian
 python3 -m http.server 3000 --bind 127.0.0.1
 ```
 
-构建同时生成独立文件 `xiuxian/dist/山河篇.html` 和可放在任意子目录的网页 `xiuxian/dist/xiuxian/shanhe/`。安装带 libwebp 的 FFmpeg 可以缩小图集。无 FFmpeg 或设置 `SHANHE_PNG=1` 时直接使用 PNG。无需网络资源或游戏服务端。原有 `npm run build` 和 `npm run pages` 仍构建问心篇。
+构建同时生成独立文件 `xiuxian/dist/山河篇.html` 和可放在任意子目录的网页 `xiuxian/dist/xiuxian/shanhe/`。安装带 libwebp 的 FFmpeg 可以缩小图集。无 FFmpeg 或设置 `SHANHE_PNG=1` 时直接使用 PNG。无需网络资源或游戏服务端。[线上发布](../../README.md#开发与发布)使用 `npm run pages --prefix xiuxian`，从 `main` 提供山河篇。`npm run build --prefix xiuxian` 仍可生成问心篇的本地单文件版。
 
 运行时使用 ES 模块、固定每秒 30 步的战斗模拟和 Canvas 2D 绘制。人物与怪物用 Three.js 模型生成八向动作图集，图集已入库。只有修改模型才需要运行 `python3 xiuxian/shanhe/art/bake.py` 重新渲染。
 

@@ -1,12 +1,10 @@
 # 凡尘问道
 
-**[V0.3 山河篇](shanhe/README.md)**　剑修与雷修、五张野外地图、五处秘境与在线挂机。运行 `npm run shanhe --prefix xiuxian` 可生成独立网页与单文件版。新旧版的入口和存档各自独立。
+**[进入游戏](https://zhaoleide.github.io/xiuxian/)**　[山河篇玩法与存档说明](shanhe/README.md) · [构建和发布](../README.md#开发与发布)
 
-## 听雷渡 V0.2 问心篇
+## 听雷渡 V0.2 问心篇（本地归档）
 
 桌面浏览器单机动作角色扮演游戏。第一章从渡口寻人到炼气收剑，包含六个相连场景、两条山路、雷角兽和额外的问心台试炼。
-
-[试玩问心篇](https://zhaoleide.github.io/xiuxian/tingleidu-v2/) · [保留的首章版本](https://zhaoleide.github.io/xiuxian/tingleidu/)
 
 ### 运行
 
@@ -20,8 +18,6 @@ python3 -m http.server 3000 --bind 127.0.0.1
 用浏览器访问该服务的 `/xiuxian/` 路径。原始武侠样例仍在 `/xiuxian/sample/`。开发版通过本地 HTTP 加载模块，不需要外部 API。
 
 运行 `npm run build --prefix xiuxian` 可打包为 `xiuxian/dist/听雷渡.html`，内含 Three.js、原创场景和模型。下载后用桌面浏览器打开。若设备限制本地文件或浏览器存储，可在 dist 目录使用上述静态服务器打开打包后的 HTML。存档属于当前浏览器和站点，换浏览器、换端口、移动单文件可能产生独立进度。
-
-运行 `npm run pages --prefix xiuxian` 可生成 `xiuxian/dist/xiuxian/tingleidu-v2/` 静态站点，路径相对当前目录。
 
 ### 操作
 

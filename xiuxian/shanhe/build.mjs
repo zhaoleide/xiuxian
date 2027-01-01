@@ -44,6 +44,9 @@ for(const name of [...all,...common]){
 await writeFile(out+'/game.js',script)
 await writeFile(out+'/style.css',css)
 await writeFile(out+'/index.html',page)
+// The Pages build copies exactly this run's output, even if dist also holds older PNGs.
+export const webRoot=new URL('../dist/xiuxian/shanhe/',import.meta.url)
+export const webAssets=Object.keys(embedded)
 const inline=css.replaceAll(/url\(['"]?(assets\/[\w-]+\.(?:png|webp))['"]?\)/g,(_,src)=>{
   if(!embedded[src])throw Error('Missing '+src)
   const url=embedded[src]
