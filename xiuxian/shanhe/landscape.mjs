@@ -208,7 +208,7 @@ function groundBlock(m,art,t,ix,iy,objects){
 export function landscape(art){
   const ground=materials(art.ground)
   const cache=new Map()
-  let map
+  let map,capacity=56
   function block(m,i,j){
     const k=j*1024+i
     let data=cache.get(k)
@@ -221,13 +221,14 @@ export function landscape(art){
       data={props:props.filter(p=>!p.bake),canvas:groundBlock(m,art,ground,i,j,props)}
     }else cache.delete(k)
     cache.set(k,data)
-    while(cache.size>56)cache.delete(cache.keys().next().value)
+    while(cache.size>capacity)cache.delete(cache.keys().next().value)
     return data
   }
   return (ctx,c)=>{
     const m=c.m
     if(m!==map){map=m;cache.clear()}
     const {x0,x1,y0,y1}=area(c,16)
+    capacity=Math.max(56,(x1-x0+3)*(y1-y0+1)+8)
     const items=[]
     for(let y=y0;y<=y1;y++)for(let x=Math.max(0,x0-1);x<=Math.min(x1+1,m.width/CHUNK-1);x++){
       const b=block(m,x,y),px=c.ox+x*CHUNK*c.u,py=c.oy+y*CHUNK*c.u*TY

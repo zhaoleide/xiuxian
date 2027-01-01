@@ -1,5 +1,5 @@
 import {regions,info,tinglei,outer,sanctum} from './geography.mjs'
-import {raster,rect,disk,dist,clamp,canWalk,nearest,length,segmentDistance,WATER,CLIFF,WALL} from './path.mjs'
+import {route,straight,flood,raster,rect,disk,dist,clamp,canWalk,nearest,length,segmentDistance,WATER,CLIFF,WALL} from './path.mjs'
 export {regions,info}
 export const location=(m,id)=>m.pois.find(p=>p.id===id)
 export const isCity=(c,p)=>Math.abs(p.x-c.x)<=c.w/2+3&&Math.abs(p.y-c.y)<=c.h/2+3
@@ -53,13 +53,17 @@ function walls(m){
     const {x,y,w,h}=c
     for(const s of [-1,1]){
       const wallX=x+s*w/2,wallY=y+s*h/2
-      const rampY=y-s*(h/2-17)
       for(const edge of [-1,1]){
         rect(m,x,wallY+s*edge*2.5,w+edge*5+1,1,WALL)
         rect(m,wallX+s*edge*2.5,y,1,h+edge*5+1,WALL)
       }
       // Open at the foot of each sloping access ramp, leaving the outer merlon solid.
-      rect(m,wallX-2.5*s,rampY,1,5,0)
+      for(const end of [-1,1]){
+        const rampY=y+end*(h/2-17)
+        rect(m,wallX-2.5*s,rampY,1,5,0)
+        for(const d of [-1,1])rect(m,wallX-6.5*s,rampY+d*2.75,9,.5,WALL)
+        m.ramps.push({x:wallX,y:rampY,s})
+      }
       rect(m,x,wallY,14,6,WALL);rect(m,wallX,y,6,14,WALL)
       rect(m,x,wallY,6,6,0);rect(m,wallX,y,6,6,0)
       // Finish the wall walk on both sides of a gate. Ground traffic passes below.
@@ -69,7 +73,6 @@ function walls(m){
         m.props.push({type:'tower',x:x+w/2*d,y:wallY,w:8})
       }
       m.props.push({type:'gate',x,y:wallY,w:21},{type:'arch',x:wallX,y,w:9})
-      m.ramps.push({x:wallX,y:rampY,s})
     }
   }
 }
@@ -126,7 +129,7 @@ function buildTowns(m){
       add('smithy',362,301,8,true)
       add('pavilion',350,249,10,true)
       add('pavilion',434,249,10,true)
-      add('shrine',403,277,6,true)
+      add('shrine',407,271,6,true)
       continue
     }
     const family={farm:['cottage','house','shop'],port:['house','inn','shopRed'],desert:['sandHouse','tent','shopRed'],swamp:['treeHome','shrine','cottage'],frost:['snowHome','snowHome','tent'],forge:['smithy','house','pavilion']}[style]||['house','inn','shop']
@@ -246,6 +249,23 @@ function generate(id){
   walls(m)
   buildTowns(m)
   if(field){
+    // Resolve local diversions around built-up plots and through bridge decks
+    // before choosing camps. The displayed and navigated road is identical.
+    for(const road of m.roads){
+      const pts=[road.points[0]]
+      for(const b of road.points.slice(1)){
+        const a=pts.at(-1)
+        if(straight(m,a,b))pts.push(b)
+        else{
+          const detour=route(m,a,b)
+          if(!detour)throw Error(m.name+'道路未通 '+b.x+','+b.y)
+          pts.push(...detour)
+        }
+      }
+      road.points=pts
+      road.x0=Math.min(...pts.map(p=>p.x))-road.w/2;road.x1=Math.max(...pts.map(p=>p.x))+road.w/2
+      road.y0=Math.min(...pts.map(p=>p.y))-road.w/2;road.y1=Math.max(...pts.map(p=>p.y))+road.w/2
+    }
     const pts=m.roads[0].points
     m.mainRoadLength=length(pts[0],pts.slice(1))
     camps(m,random)
@@ -256,6 +276,7 @@ function generate(id){
     const q=nearest(m,p,5)
     if(q)Object.assign(p,q)
   }
+  m.connected=flood(m,location(m,m.start))
   return m
 }
 // Retain the current and the most recently visited map, e.g. entering a secret

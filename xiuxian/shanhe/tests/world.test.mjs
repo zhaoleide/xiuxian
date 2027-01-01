@@ -100,3 +100,19 @@ test('城门两侧的砖石和城内巡道之间有边界，门洞可通行',()=
   assert.ok(canWalk(m,326,325))
   assert.ok(elevation(m,{x:320,y:325})>2.8)
 })
+
+test('城墙四角可达，不能从侧面跳上马道',()=>{
+  const m=region('he'),v=location(m,'village')
+  assert.equal(straight(m,{x:319.25,y:322.49},{x:319.25,y:322.51}),false)
+  for(const p of [{x:316,y:260},{x:468,y:302},{x:461,y:235},{x:320,y:325}])reachable(m,v,p)
+})
+test('道路中心线逐段可走，官道不会钻进城墙或水里',()=>{
+  for(const {id} of regions){
+    const map=region(id)
+    for(const {points} of map.roads){
+      for(let i=1;i<points.length;i++)
+        assert.ok(straight(map,points[i-1],points[i]),id+': '+JSON.stringify(points[i]))
+    }
+    assert.ok(map.connected instanceof Uint8Array)
+  }
+})

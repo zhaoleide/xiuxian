@@ -2,9 +2,9 @@ import {dist,tile,WATER,clamp} from './path.mjs'
 import {elevation,rng,zoneAt,nearRoad,isCity} from './world.mjs'
 export const TY=.62, VY=Math.sqrt(1-TY*TY),CHUNK=16
 export function camera(m,p,w,h,zoom=1){
-  const u=clamp(Math.min(w/29,h/16),25,67)*zoom
+  const u=Math.max(w/m.width,h/(m.height*TY),w/68,clamp(Math.min(w/29,h/16),25,88)*zoom)
   const cx=clamp(p.x,w/(2*u),m.width-w/(2*u))
-  const cy=clamp(p.y-elevation(m,p)*VY/TY,h/(2*u*TY),m.height-h/(2*u*TY))
+  const cy=clamp(p.y-elevation(m,p)*VY/TY,h*.53/(u*TY),m.height-h*.47/(u*TY))
   return {m,w,h,u,cx,cy,ox:w*.5-cx*u,oy:h*.53-cy*u*TY}
 }
 export function project(c,p,z=elevation(c.m,p)){
@@ -15,9 +15,15 @@ export function unproject(c,p){
   const y=(p.y-c.oy)/(c.u*TY)
   const top={x,y:y+4*VY/TY}
   if(elevation(c.m,top)===4)return top
-  let q={x,y}
-  for(let i=0;i<3;i++)q.y=y+VY/TY*elevation(c.m,q)
-  return q
+  // A top edge can project north of its own footprint. Intersect the
+  // ray with each raised surface before trying the ground underneath it.
+  for(const r of [...c.m.ramps,...c.m.bridges]){
+    if(Math.abs(x-r.x)>Math.max(11,r.w/2||0))continue
+    const height=elevation(c.m,{x,y:r.y})
+    const q={x,y:y+height*VY/TY}
+    if(height>0&&elevation(c.m,q)===height)return q
+  }
+  return {x,y}
 }
 export const trees=new Set(['willow','broadleaf','bamboo','pine','blossom','fir','maple','ginkgo','palm'])
 function canopy(m,p,roll){

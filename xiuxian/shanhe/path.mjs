@@ -109,6 +109,10 @@ function workArea(m){
 // pursuing a moving target. Work is bounded by explored cells, not map area.
 export function route(m,a,b,limit=350000) {
   if(!a||!b||!canWalk(m,a.x,a.y)||!canWalk(m,b.x,b.y))return null
+  if(m.connected){
+    const index=p=>Math.floor(p.y*2)*m.stride+Math.floor(p.x*2)
+    if(m.connected[index(a)]!==m.connected[index(b)])return null
+  }
   const end={x:b.x,y:b.y}
   if(straight(m,a,b))return [end]
   if(dist(a,b)>18){
@@ -202,4 +206,26 @@ function macroPath(m,a,b,limit){
     }
   }
   return null
+}
+
+// The permanent terrain is static within one map. One four-neighbour flood
+// avoids running two A* searches for every click on a cut-off island.
+export function flood(m,p){
+  const bits=new Uint8Array(m.tiles.length),queue=new Int32Array(m.tiles.length)
+  const w=m.stride,tiles=m.tiles
+  let first=0,last=0
+  function mark(k){
+    if(tiles[k]===0&&!bits[k]){
+      bits[k]=1
+      queue[last++]=k
+    }
+  }
+  mark(Math.floor(p.y*2)*w+Math.floor(p.x*2))
+  while(first<last){
+    const k=queue[first++],col=k%w
+    if(col)mark(k-1)
+    if(col!==w-1)mark(k+1)
+    mark(k+w);mark(k-w)
+  }
+  return bits
 }
