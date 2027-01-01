@@ -17,8 +17,7 @@ export function give(g,item,protectedItem=false){
       g.auto.grades??=[0,0,0,0,0,0]
       g.auto.grades[tier]++
     }
-    if(result==='overflow')g.stop('行囊已满 · 战利品已暂存')
-    else if(p.inventory.length===inventoryLimit-50)g.say('行囊还剩 50 格，请及时整理','rare')
+    if(p.inventory.length===inventoryLimit-50)g.say('行囊还剩 50 格，请及时整理','rare')
     if(tier>=2||protectedItem){
       g.say('获得 '+swordName(item),'loot')
       g.save()
@@ -30,7 +29,7 @@ export function give(g,item,protectedItem=false){
 // landscape. A kill always uses the same table for both schools.
 const rates={he:.48,sha:.565,ze:.57,xue:.5,hai:.48}
 export function grant(g,e){
-  if(!recordKill(g,e)||e.trial||g.mode==='trial')return
+  if(!recordKill(g,e)||e.event||e.trial||g.mode==='trial')return
   const {p}=g
   const secret=g.mode==='secret'
   const before=p.level

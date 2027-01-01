@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createGame,step,manual,interact,startSecret,startTrial,travel,travelHome,changeSchool,
   teleport,toSave,objective,nearestInteraction,toggleAuto} from '../game.mjs'
-import {newProfile,parseProfile,encodeProfile} from '../profile.mjs'
+import {newProfile,parseProfile,encodeProfile,inventoryLimit} from '../profile.mjs'
 import {location,regions,rng,safe} from '../world.mjs'
 import {dist} from '../path.mjs'
-import {loadCamps} from '../encounters.mjs'
+import {loadCamps,spawn} from '../encounters.mjs'
 
 const setup=()=>createGame(newProfile(),rng(73))
 const run=(g,t)=>{for(let i=0;i<Math.round(t*30);i++)step(g,1/30)}
@@ -131,6 +131,50 @@ test('秘境主动开挂，手动接管，连续战败安全停止，离场不�
   assert.equal(g.map.id,'he')
   assert.ok(!g.auto.active)
 })
+test('秘境战败自动重试沿用本轮难度，停挂后手动重开采用新档位',()=>{
+  const g=setup()
+  at(g,'gu')
+  assert.ok(startSecret(g,2)&&toggleAuto(g))
+  g.p.config.difficulty=1
+  g.hero.hp=0
+  run(g,3.2)
+  assert.ok(g.auto.active)
+  assert.equal(g.secret.difficulty,2)
+  assert.ok(g.enemies.length&&g.enemies.every(e=>e.level===14))
+  g.hero.hp=0
+  step(g,1/30)
+  assert.ok(!g.auto.active&&g.secret.failed)
+  g.p.config.difficulty=0
+  assert.ok(toggleAuto(g))
+  assert.equal(g.secret.difficulty,0)
+  assert.equal(g.secret.wave,1)
+  assert.ok(g.enemies.length&&g.enemies.every(e=>e.level===2))
+  assert.equal(g.secret.total,10)
+  assert.equal(g.secret.bonus,1)
+})
+test('行囊已满时先记完同一剑气的全部击杀和掉落，再停挂且不再自动喝药',()=>{
+  const g=createGame(newProfile(),()=>0)
+  at(g,'event-he')
+  g.p.inventory=Array.from({length:inventoryLimit},(_,i)=>({id:'old-'+i,pierce:true,echo:false}))
+  for(const dx of [2,4,6]){
+    spawn(g,'wolf',{x:g.hero.x+dx,y:g.hero.y},1,{hp:1,stunUntil:1})
+  }
+  assert.ok(toggleAuto(g))
+  step(g,1/30)
+  assert.ok(g.hero.cooldowns.s0>0)
+  // 击杀时才获得伤药，若本帧继续挂机就会立即喝掉一瓶。
+  g.p.potions=0
+  g.hero.hp=30
+  run(g,.3)
+  assert.ok(!g.auto.active)
+  assert.match(g.auto.reason,/行囊/)
+  assert.equal(g.auto.potions,0)
+  assert.equal(g.p.potions,3)
+  assert.deepEqual([g.p.xp,g.p.cultivation.essence,g.p.overflow.length],[18,3,3])
+  assert.deepEqual([g.auto.kills,g.auto.xp,g.auto.essence,g.auto.items,g.auto.grades[0]],[3,18,3,3,3])
+  assert.deepEqual(parseProfile(encodeProfile(toSave(g))).overflow,g.p.overflow)
+  assert.ok(!toggleAuto(g))
+})
 test('野外战败归最近安全点，失效事件不发奖励',()=>{
   const g=setup()
   at(g,'event-he')
@@ -163,11 +207,43 @@ for(const [i,r] of regions.entries())test(r.event+' 奖励仅发一次，有冷�
   assert.ok(!g.event)
   const relic=['grain','blueprint','antidote','cold','thunder'][i]
   assert.ok(g.p.relics.includes(relic))
+  assert.deepEqual([g.p.level,g.p.xp,g.p.cultivation.essence,g.p.inventory.length],[1,0,0,0])
+  assert.deepEqual([g.p.materials,g.p.potions],[6,3])
   assert.ok(g.p.timers[id]>599)
   at(g,id)
   assert.ok(!interact(g,id,'begin'))
   assert.equal(g.p.relics.filter(r=>r===relic).length,1)
   assert.ok(parseProfile(encodeProfile(g.p)).relics.includes(relic))
+})
+
+test('粮车重做中途离开没有战利品，扶起车轮后只补药和锻材',()=>{
+  const g=setup(),p=g.p
+  p.relics.push('grain')
+  p.potions=0
+  for(let attempt=0;attempt<2;attempt++){
+    at(g,'event-he')
+    assert.ok(interact(g,'event-he','begin'))
+    for(let wave=0;wave<2;wave++){
+      const group=g.enemies.filter(e=>e.event&&e.hp>0)
+      assert.ok(group.length)
+      for(const e of group)kill(g,e)
+      step(g,1/30)
+    }
+    assert.ok(g.event.point)
+    if(!attempt){
+      at(g,'village')
+      step(g,1/30)
+      assert.ok(!g.event)
+    }
+    assert.deepEqual([p.level,p.xp,p.cultivation.essence,p.inventory.length,p.potions,p.materials],[1,0,0,0,0,0])
+    assert.ok(!p.timers['event-he'])
+  }
+  const {x,y}=g.event.point
+  Object.assign(g.hero,{x,y})
+  assert.ok(interact(g,'objective','act'))
+  assert.deepEqual(p.relics,['grain'])
+  assert.deepEqual([p.level,p.xp,p.cultivation.essence,p.inventory.length,p.potions,p.materials],[1,0,0,0,3,3])
+  assert.equal(p.timers['event-he'],600)
 })
 
 test('新档在铁匠身前按 F 可直接交谈，练武桩有实体',()=>{

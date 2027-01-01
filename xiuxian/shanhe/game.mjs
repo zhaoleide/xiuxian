@@ -91,8 +91,10 @@ export function toggleAuto(g){
   g.walk=g.target=null
   g.input={dx:0,dy:0,attack:false}
   if(g.secret?.resting){
-    if(g.secret.failed)revive(g)
-    else {g.secret.resting=false;g.secret.delay=g.time||.01}
+    if(g.secret.failed){
+      g.secret.difficulty=g.p.config.difficulty
+      revive(g)
+    }else {g.secret.resting=false;g.secret.delay=g.time||.01}
   }
   if(!startAuto(g))return false
   g.say('开始挂机 · 按 T 或手动操作接管')
@@ -157,7 +159,9 @@ function tick(g,dt){
     g.scan=g.time+.24
   }
   tickSpells(g,dt)
-  if(g.auto?.active)tickAuto(g,dt)
+  // 群攻的全部掉落入账后才停挂，避免漏记同一招的后续击杀。
+  if(g.auto?.active&&g.p.overflow.length)g.stop('行囊已满 · 战利品已暂存')
+  else if(g.auto?.active)tickAuto(g,dt)
   else control(g,dt)
   if(g.enemies.length||g.hazards.length||h.poisonUntil>g.time){
     tickMonsters(g,dt)
