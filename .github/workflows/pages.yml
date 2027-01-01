@@ -40,11 +40,22 @@ jobs:
           files=(.nojekyll assets game.js index.html style.css shanhe tingleidu tingleidu-v2)
           for file in "${files[@]}"; do git cat-file -e "HEAD:docs/$file"; done
           tree=$(git ls-tree -z HEAD:docs -- "${files[@]}" | git mktree -z)
+          snapshot=$(git rev-parse origin/gh-pages)
           if [[ "$tree" != "$(git rev-parse 'origin/gh-pages^{tree}')" ]]; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             snapshot=$(git commit-tree "$tree" -p origin/gh-pages -m "deploy: main@$GITHUB_SHA")
             git push origin "$snapshot:refs/heads/gh-pages"
           fi
-          # Pushes made with GITHUB_TOKEN do not trigger a legacy Pages build.
+          # Some Pages sites enqueue a build on the push. Give that build time
+          # to appear before requesting one, so two runs cannot cancel each other.
+          for attempt in 1 2 3 4; do
+            build=$(gh api "$api/builds/latest" --jq '.commit + ":" + .status')
+            case "$build" in
+              "$snapshot":built|"$snapshot":building|"$snapshot":queued)
+                echo "Pages already has this release ($build)."
+                exit 0 ;;
+            esac
+            sleep 2
+          done
           gh api --method POST "$api/builds" --silent
