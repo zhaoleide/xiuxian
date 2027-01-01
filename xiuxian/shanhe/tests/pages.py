@@ -18,6 +18,7 @@ with TemporaryDirectory() as folder:
         assert page.goto(root).ok and '山河篇' in page.title(), page.title()
         page.wait_for_selector('#dock')
         assert page.url == root
+        assert page.locator('link[rel="canonical"]').evaluate('link => link.href') == root
         assert '听雷渡' in page.locator('#zone').inner_text()
         page.keyboard.press('b')
         assert page.locator('[data-spell]').count() == 12

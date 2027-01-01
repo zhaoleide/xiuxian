@@ -8,7 +8,8 @@ if(webAssets.some(path=>!path.endsWith('.webp'))){
   throw Error('Pages 需要带 libwebp 的 FFmpeg，请安装后取消 SHANHE_PNG 再构建。')
 }
 await mkdir(new URL('assets/',site),{recursive:true})
-let html=await readFile(new URL('index.html',webRoot),'utf8')
+let html=(await readFile(new URL('index.html',webRoot),'utf8'))
+  .replace('</title>','</title>\n<link rel="canonical" href="./">')
 for(const file of ['game.js','style.css']){
   const data=await readFile(new URL(file,webRoot))
   const version=createHash('sha256').update(data).digest('hex').slice(0,12)
