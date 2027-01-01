@@ -7,9 +7,12 @@ import {speed} from './navigation.mjs'
 
 export function startAuto(g){
   if(g.auto?.active||g.mode==='trial'||g.lesson||g.event||g.hero.hp<=0||g.p.overflow?.length)return false
-  g.auto={active:true,start:g.time,anchor:position(g.hero),reason:'',duration:0,stopAfterRound:false,
+  const a={active:true,start:g.time,anchor:position(g.hero),reason:'',duration:0,stopAfterRound:false,
     kills:0,levels:0,xp:0,essence:0,potions:0,items:0,materials:0,grades:[0,0,0,0,0,0],
     route:null,lastDeath:-Infinity}
+  // 前摇结算早于本帧选路。复查当下的首领与落点，并只接受本次挂机的动作。
+  a.canLand=p=>a.active&&safeLanding(g,p,fieldBosses(g))
+  g.auto=a
   return true
 }
 export function stopAuto(g,reason){
@@ -38,9 +41,12 @@ export function autoDeath(g){
 const inside=(g,p)=>g.mode==='secret'||dist(g.auto.anchor,p)<=(g.p.config.radius??30)
 const hostile=(g,e)=>e.hp>0&&!e.returning&&!e.dummy&&e.windup?.kind!=='burrow'&&
   inside(g,e)&&!g.safe(e)&&!(g.auto.skipped.get(e)>g.time)
+const trackable=(g,e)=>hostile(g,e)&&(g.mode==='secret'||g.visible(g.hero,e))
 const danger=(g,p)=>g.hazards.some(h=>h.until>g.time&&inHazard(h,p))
-const allowed=(g,a,b)=>inside(g,b)&&!g.auto.bosses.some(e=>segmentDistance(e.x,e.y,a,b)<=12)
-const safeLanding=(g,p)=>allowed(g,g.hero,p)&&!danger(g,p)&&g.straight(g.hero,p)
+const avoidBoss=g=>g.mode==='field'&&g.p.config.avoidBoss!==false
+const fieldBosses=g=>avoidBoss(g)?g.enemies.filter(e=>e.boss&&e.hp>0):[]
+const allowed=(g,a,b,bosses=g.auto.bosses)=>inside(g,b)&&!bosses.some(e=>segmentDistance(e.x,e.y,a,b)<=12)
+const safeLanding=(g,p,bosses)=>allowed(g,g.hero,p,bosses)&&!danger(g,p)&&g.straight(g.hero,p)
 
 // 只沿已验证的路段行走。可透过水面看见目标，并不意味着能在圈内抵达。
 function routeTo(g,target){
@@ -55,7 +61,7 @@ function routeTo(g,target){
 }
 function nearestRoute(g){
   const h=g.hero
-  const candidates=g.enemies.filter(e=>hostile(g,e)&&(g.mode==='secret'||g.visible(h,e)))
+  const candidates=g.enemies.filter(e=>trackable(g,e))
     .sort((a,b)=>dist(h,a)-dist(h,b))
   let best
   for(const e of candidates){
@@ -82,7 +88,7 @@ function returnRoute(g){
 function chooseRoute(g){
   const {hero:h,auto:a}=g
   const t=a.route?.target
-  if(t&&t!==a.anchor&&(!g.enemies.includes(t)||!hostile(g,t)))a.route=null
+  if(t&&t!==a.anchor&&(!g.enemies.includes(t)||!trackable(g,t)))a.route=null
   if(t===a.anchor&&dist(h,t)<.05)a.route=null
   if(!inside(g,h)&&t!==a.anchor)a.route=null
   if(!a.route){
@@ -204,7 +210,7 @@ function aim(g,s,targets){
   }
   if(['s2','s4','s5','s7','s10'].includes(id)){
     const direct=near.filter(e=>g.straight(h,e)&&(id!=='s10'||safeLanding(g,offset(h,angle(h,e),range)))&&
-      (id!=='s4'||!danger(g,offset(h,angle(h,e),Math.max(0,dist(h,e)-.88)))))
+      (id!=='s4'||safeLanding(g,offset(h,angle(h,e),Math.max(0,dist(h,e)-.88)))))
     return (id==='s7'&&direct.find(e=>e.windup))||direct[0]
   }
   if(s.type==='单体')return near.find(e=>e.windup)||near[0]
@@ -251,7 +257,7 @@ export function tickAuto(g,dt){
     g.retreat()
     return
   }
-  const avoid=g.mode==='field'&&p.config.avoidBoss!==false
+  const avoid=avoidBoss(g)
   if(a.avoid!==avoid||a.radius!==p.config.radius){
     a.avoid=avoid
     a.radius=p.config.radius
@@ -259,7 +265,7 @@ export function tickAuto(g,dt){
     a.route=null
     a.retryAt=a.blockedAt=0
   }
-  a.bosses=avoid?g.enemies.filter(e=>e.boss&&e.hp>0):[]
+  a.bosses=fieldBosses(g)
   if(a.bosses.some(e=>!e.returning&&(e.aggro||dist(h,e)<=12&&g.visible(h,e)))&&!g.safe(h)){
     g.stop('已遇野外首领 · 回安全点避让')
     g.retreat()

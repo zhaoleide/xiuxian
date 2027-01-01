@@ -113,6 +113,67 @@ test('点破山打断身前正在召援的精英，不误打更近的杂兵',()=
   assert.equal(front.hp,front.maxHp)
 })
 
+test('追星刺前摇中寒鸦俯冲出挂机圈，不跟出边界也不扣冷却',()=>{
+  const g=arena('sword',3)
+  g.p.config.radius=15
+  startAuto(g)
+  g.hero.x=73.1
+  const raven=enemy(g,14.4,0,'raven')
+  raven.aggro=true
+  raven.rush={h:{kind:'dive'},remaining:2.1,speed:16,hit:true}
+  step(g,1/30)
+  assert.ok(remaining(g,'s4')>0)
+  step(g,5/30)
+  assert.ok(raven.x>75)
+  assert.equal(g.hero.x,73.1)
+  assert.equal(remaining(g,'s4'),0)
+  assert.equal(raven.hp,raven.maxHp)
+  assert.equal(g.hero.marks.length,0)
+})
+
+for(const id of ['s4','s10'])for(const risk of ['预警','首领']){
+  test(id+' 自动突进生效前落点新出现'+risk+'，取消位移、伤害和冷却',()=>{
+    const g=arena('sword',25)
+    g.p.builds.sword.slots=[id,null,null,null,null,null]
+    const e=enemy(g,4)
+    startAuto(g)
+    run(g,(id==='s4'?5:4)/30)
+    assert.ok(remaining(g,id)>0)
+    if(risk==='预警')g.hazards.push({x:id==='s4'?63.12:66,y:60,radius:.5,until:1,warning:true})
+    else enemy(g,14,0,'horn')
+    run(g,1/30)
+    assert.equal(g.hero.x,60)
+    assert.equal(remaining(g,id),0)
+    assert.equal(e.hp,e.maxHp)
+    assert.equal(g.hero.marks.length,0)
+  })
+}
+
+test('手动追星刺在前摇中开启挂机，仍依手动规则释放',()=>{
+  const g=arena('sword',3)
+  const e=enemy(g,4)
+  assert.ok(manual(g,'s4',e))
+  run(g,.1)
+  startAuto(g)
+  g.hazards.push({x:63.12,y:60,radius:.5,until:1,warning:true})
+  run(g,.1)
+  assert.ok(g.hero.x>63&&e.hp<e.maxHp)
+  assert.equal(g.hero.marks.length,1)
+})
+
+test('追星刺前摇中手动接管，旧挂机不会再把角色带向目标',()=>{
+  const g=arena('sword',3)
+  const e=enemy(g,4)
+  startAuto(g)
+  run(g,.1)
+  assert.ok(remaining(g,'s4')>0)
+  assert.ok(manual(g,'walk',{x:58,y:60}))
+  run(g,.15)
+  assert.equal(g.hero.x,60)
+  assert.equal(e.hp,e.maxHp)
+  assert.equal(remaining(g,'s4'),0)
+})
+
 test('归剑等到回程穿两人，或只命中一人但剑印将消失',()=>{
   for(const until of [8,.8]){
     const g=arena()
@@ -244,6 +305,25 @@ test('看得见的隔水孤岛没有可走路线，跳过无效目标与隔墙�
   run(g,.34)
   assert.ok(valid.hp<valid.maxHp)
   for(const e of [island,hidden,dummy,back])assert.equal(e.hp,e.maxHp)
+})
+
+test('冰墙挡住已追击的野怪后立刻改追可见目标，秘境仍能绕墙巡视',()=>{
+  for(const mode of ['field','secret']){
+    const g=arena()
+    g.mode=mode
+    const distant=enemy(g,16)
+    startAuto(g)
+    run(g,.5)
+    const before=g.hero.x
+    assert.ok(before>61)
+    g.hazards.push({kind:'wall',x:67,y:57,tx:67,ty:63,radius:.28,until:5,harmless:true})
+    assert.ok(!g.visible(g.hero,distant)&&g.path(g.hero,distant))
+    if(mode==='field')enemy(g,-9)
+    run(g,.5)
+    if(mode==='field')assert.ok(g.hero.x<before-1)
+    else assert.ok(g.hero.x>before+1)
+    assert.equal(remaining(g,'s0'),0)
+  }
 })
 
 test('安全区内不会空耗技能，走出边界后再打',()=>{

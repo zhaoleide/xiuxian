@@ -2,6 +2,8 @@ import {along,angle,at,blink,clip,distance,effect,groundCast,grounded,lock,mark,
 
 export function prepareSword(g,s,point,dir) {
   const h = g.hero, {id,range} = s
+  // 按起手时的控制者判断，手动出招不受随后开启的挂机影响。
+  const canLand = g.auto?.active && g.auto.canLand
   switch (id) {
     case 's0': {
       const end = clip(g,h,offset(h,dir,range))
@@ -55,6 +57,7 @@ export function prepareSword(g,s,point,dir) {
           if (h.rootUntil>g.time) return false
           const from = position(h)
           const end = offset(h,angle(h,e),Math.max(0,distance(h,e)-.88))
+          if (canLand && !canLand(end)) return false
           if (!moveTo(g,h,end)) Object.assign(h,from)
           if (distance(h,e)>1.8 || !grounded(g,h,e)) {
             Object.assign(h,from)
@@ -106,7 +109,10 @@ export function prepareSword(g,s,point,dir) {
       if (distance(h,end)<.2) return
       return () => {
         const from = position(h)
-        if (h.rootUntil>g.time || !moveTo(g,h,clip(g,h,end,true))) return false
+        if (h.rootUntil>g.time) return false
+        const stop = clip(g,h,end,true)
+        if (canLand && !canLand(stop)) return false
+        if (!moveTo(g,h,stop)) return false
         effect(g,id,'dash',from,.35,1,h)
         for (const e of along(g,from,h,1)) {
           if (grounded(g,from,e)) g.hit(e,36,id)
