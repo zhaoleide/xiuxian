@@ -1,0 +1,140 @@
+import {angle,clear,distance,move} from './nav.mjs'
+
+function event(kind,source,target=source,amount=0){
+  return {kind,source,target,amount,position:target.pos.slice()}
+}
+
+export function damageEnemy(w,enemy,amount){
+  if(enemy.hp<=0)return []
+  enemy.hp=Math.max(0,enemy.hp-amount)
+  enemy.flashMs=120
+  const out=[event('hit',w.hero,enemy,amount)]
+  if(!enemy.hp)out.push(event('kill',w.hero,enemy,amount))
+  return out
+}
+export function hurtHero(w,enemy,amount){
+  const h=w.hero
+  if(h.hp<=0)return []
+  if(h.action==='Dodge'&&h.animMs>=75&&h.animMs<225)return [event('evade',enemy,h)]
+  h.hp=Math.max(0,h.hp-amount)
+  h.flashMs=120
+  if(!h.action){h.action='Hurt';h.animMs=0}
+  return [event('hurt',enemy,h,amount)]
+}
+
+// Tip bone local XZ sampled every 10ms from 120 through 220ms in bridge.glb.
+const tips=[
+  [[-1.5,.48],[-1.38,.94],[-1.16,1.36],[-.85,1.73],[-.48,2.01],[-.08,2.15],[.22,2.1],[.5,1.98],[.74,1.8],[.92,1.57],[1.03,1.31]],
+  [[.93,.92],[.83,1.28],[.67,1.61],[.44,1.89],[.18,2.07],[-.1,2.16],[-.43,2.1],[-.74,1.95],[-.99,1.73],[-1.16,1.46],[-1.26,1.16]],
+  [[-.47,.81],[-.43,1.19],[-.37,1.53],[-.29,1.81],[-.2,2.04],[-.1,2.16],[-.11,2.14],[-.12,2.11],[-.12,2.06],[-.13,2],[-.14,1.93]]
+]
+function contact(h,e,from,to){
+  const dx=e.pos[0]-h.pos[0],dz=e.pos[2]-h.pos[2],s=Math.sin(h.dir),c=Math.cos(h.dir)
+  const x=c*dx-s*dz,z=c*dz+s*dx
+  if(z<-.15)return false
+  for(let i=Math.ceil((from-120)/10);i<=(to-120)/10;i++){
+    const [a,b]=tips[h.step-1][i]
+    const k=Math.max(0,Math.min(1,(x*a+z*b)/(a*a+b*b)))
+    if(Math.hypot(x-k*a,z-k*b)<(e.kind==='boss'?.95:.46))return true
+  }
+  return false
+}
+function startSwing(w,dir,step,out){
+  const h=w.hero
+  h.dir=dir;h.action='Slash'+step;h.animMs=0;h.step=step
+  h.strikeId=w.strikeId=(w.strikeId??0)+1
+  h.hitIds=new Set()
+  h.queuedAttack=null
+  out.push({...event('swing',h),step,strikeId:h.strikeId})
+}
+function player(w,cmd,dt,out){
+  const h=w.hero
+  const aim=cmd.attackTarget?.hp>0?angle(h.pos,cmd.attackTarget.pos):cmd.aim??h.dir
+  const slash=h.action?.startsWith('Slash')
+  if(cmd.dodge&&!h.dodgeCd&&(!h.action||slash&&h.animMs>=220)){
+    h.action='Dodge';h.animMs=0;h.dir=cmd.dodgeDir??aim;h.dodgeCd=1200
+    h.queuedAttack=null
+    out.push(event('dodge',h))
+  }else if(cmd.attack){
+    if(!h.action)startSwing(w,aim,1,out)
+    else if(slash&&h.animMs>=280)h.queuedAttack=aim
+  }
+  h.dodgeCd=Math.max(0,(h.dodgeCd||0)-dt)
+  if(!h.action)return
+  const prev=h.animMs
+  const pause=Math.min(dt,h.hitStop||0)
+  h.hitStop=(h.hitStop||0)-pause
+  h.animMs+=dt-pause
+  const t=h.animMs
+  if(h.action==='Dodge'){
+    const travel=ms=>1.48*(1-Math.cos(Math.PI*Math.min(ms,300)/300))
+    move(h,h.dir,travel(t)-travel(prev),w.mesh)
+    if(t>=300)h.action=null
+  }else if(h.action==='Hurt'){
+    if(t>=320)h.action=null
+  }else if(h.action.startsWith('Slash')){
+    if(h.step===3&&prev<165){
+      const meters=.56*(Math.min(t,165)-prev)/165
+      if(!w.enemies.some(e=>e.hp>0&&distance(h.pos,e.pos)<.86))move(h,h.dir,meters,w.mesh)
+    }
+    if(prev<220&&t>=120&&t>prev){
+      for(const e of w.enemies){
+        if(e.hp<=0||h.hitIds.has(e.id)||!contact(h,e,Math.max(120,prev),Math.min(220,t)))continue
+        if(!clear(h.pos,e.pos,w.mesh))continue
+        if(!h.hitIds.size)h.hitStop=45
+        h.hitIds.add(e.id)
+        const hits=damageEnemy(w,e,[12,14,22][h.step-1])
+        Object.assign(hits[0],{strikeId:h.strikeId,step:h.step})
+        out.push(...hits)
+      }
+    }
+    if(t>=400){
+      h.action=null
+      if(h.queuedAttack!=null){
+        startSwing(w,h.queuedAttack,h.step%3+1,out)
+        h.animMs=t-400
+      }
+    }
+  }
+}
+
+function ai(w,e,dt,out){
+  const h=w.hero, handler=e.kind==='handler'
+  const d=distance(h.pos,e.pos)
+  const action=name=>{e.action=name;e.animMs=0}
+  e.animMs=(e.animMs||0)+dt
+  if(!e.action){
+    if(d>8||!clear(e.pos,h.pos,w.mesh))return
+    e.dir=angle(e.pos,h.pos)
+    if(d>(handler?2:3.6)){
+      move(e,e.dir,(handler?2.5:3.2)*dt/1000,w.mesh)
+    }else{
+      action('Windup')
+      out.push(event('windup',e))
+    }
+  }else if(e.action==='Windup'&&e.animMs>=650){
+    action(handler?'Slash1':'Pounce')
+    e.lunge=Math.max(0,d-.84)
+    e.connected=false
+    out.push(event('swing',e))
+  }else if(e.action==='Pounce'||e.action==='Slash1'){
+    if(!handler)move(e,e.dir,Math.min(4,e.lunge)*dt/310,w.mesh)
+    if(!e.connected&&(!handler||e.animMs>=150&&e.animMs<=220)
+      &&distance(e.pos,h.pos)<(handler?2.35:1.32)
+      &&Math.cos(e.dir-angle(e.pos,h.pos))>.3&&clear(e.pos,h.pos,w.mesh)){
+      e.connected=true
+      out.push(...hurtHero(w,e,handler?16:12))
+    }
+    if(e.animMs>=(handler?400:310))action('Recover')
+  }else if(e.action==='Recover'&&e.animMs>=1050)action(null)
+}
+
+export function stepCombat(w,cmd,dtMs){
+  const out=[]
+  for(const a of [w.hero,...w.enemies])a.flashMs=Math.max(0,(a.flashMs||0)-dtMs)
+  if(w.hero.hp>0)player(w,cmd,dtMs,out)
+  for(const e of w.enemies){
+    if(e.hp>0&&w.hero.hp>0&&(e.kind==='wolf'||e.kind==='handler'))ai(w,e,dtMs,out)
+  }
+  return out
+}
