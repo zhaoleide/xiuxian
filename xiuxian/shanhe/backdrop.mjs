@@ -1,3 +1,4 @@
+import {castShadow} from './stage-light.mjs'
 import {dressing} from './realm-art.mjs'
 import {visibleProp} from './world.mjs'
 import {project} from './scenery.mjs'
@@ -15,13 +16,14 @@ function softness(){
 export function shadows(ctx,items,u,trees){
   shadow??=softness()
   ctx.save()
-  for(const {p,x,y} of items){
+  for(const {p,x,y,frame} of items){
     if(p.type==='boat'||p.type==='ship')continue
     const size=p.w||((p.boss?3:1.2)*(p.scale||1))
     const w=size*u
     const span=p.type==='gate'?w*.49:w*.65,ry=w*(trees?.has(p.type)?.33:.25)
     ctx.drawImage(shadow,x+.12*w-span,y+.042*w-ry,span*2,ry*2)
-    if(!p.w){
+    if(frame)castShadow(ctx,x,y,frame,u,p.kind==='hero'||p.kind==='guard')
+    else if(!p.w){
       ctx.fillStyle='#11141665'
       ctx.beginPath();ctx.ellipse(x+.36*w,y+.12*w,w*.58,w*.15,.29,0,6.29);ctx.fill()
     }
@@ -41,7 +43,9 @@ export function backdrop(ground,art,parapets,trees){
     const pad=Math.min(180,Math.ceil(3.6*u))
     if(!view||view.m!==m||view.u!==u||changing.some(([q,visible])=>visibleProp(q,p)!==visible)||view.w!==w+pad*2||view.h!==h+pad*2||
        Math.abs(c.ox-view.ox+pad)>pad||Math.abs(c.oy-view.oy+pad)>pad){
-      view={...c,w:w+2*pad,h:h+2*pad,ox:c.ox+pad,oy:c.oy+pad}
+      // Pin the cache to world pixels, including when it is rebuilt. Apply
+      // the exact camera offset just once, together with the moving props.
+      view={...c,w:w+2*pad,h:h+2*pad,ox:Math.round(c.ox)+pad,oy:Math.round(c.oy)+pad}
       if(layer.width!==view.w||layer.height!==view.h){
         layer.width=view.w;layer.height=view.h
       }
@@ -60,7 +64,7 @@ export function backdrop(ground,art,parapets,trees){
       shadows(brush,objects,u,trees)
     }
     const dx=c.ox-view.ox,dy=c.oy-view.oy
-    ctx.drawImage(layer,Math.round(dx),Math.round(dy))
+    ctx.drawImage(layer,dx,dy)
     const visible=[]
     for(const s of objects){
       const x=s.x+dx,y=s.y+dy

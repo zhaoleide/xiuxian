@@ -59,8 +59,9 @@ export function quadruped(root,kind,motion){
   motion.push(({phase,move,hit,load})=>{
     body.position.y=h+move*.056*Math.cos(phase*2)+hit*.117-load*.15
     body.rotation.x=load*.164-hit*.187
-    head.rotation.x=load*.46-hit*.49
-    tail.rotation.y=.33*Math.sin(phase)+.17
+    head.rotation.x=load*.46-hit*.49-.054*Math.cos(phase)
+    head.rotation.z=.047*Math.cos(phase-.31)
+    tail.rotation.y=.33*Math.sin(phase-.38)+.17
     legs.forEach(({s,f,upper,lower})=>{
       const a=phase+(s*f===1?Math.PI:0)
       upper.rotation.x=move*.57*Math.sin(a)-.47*hit*f
@@ -125,16 +126,17 @@ export function crawler(root,kind,motion){
     p(ink,[0,1.062,0],[0,.84,.334],.097)
   })})
   motion.push(({phase,move,hit,load})=>{
-    body.position.y=h+.06*Math.cos(phase)+hit*.134
-    body.rotation.x=hit*.25
+    const gather=wasp||spider?load:0
+    body.position.y=h+.06*Math.cos(phase)+hit*.134-(wasp?.14:.09)*gather
+    body.rotation.x=hit*.25-gather*(wasp?.51:.26)
     legs.forEach(({s,leg,i})=>{
       const t=phase+(i%2?Math.PI:0)
       leg.rotation.y=s*.21*move*Math.sin(t)
-      leg.rotation.z=s*.18*move*Math.max(0,Math.cos(t))
+      leg.rotation.z=s*(.18*move*Math.max(0,Math.cos(t))+gather*(i<2?.21:-.26))
     })
     claws.forEach(({s,claw})=>{
       if(s===0)claw.rotation.x=hit*1.02-.27*load
-      else if(wasp)claw.rotation.z=s*Math.sin(phase)*1.13
+      else if(wasp)claw.rotation.z=s*(Math.sin(phase)*1.13+load*.85-hit*.49)
       else claw.rotation.y=s*(.37*load-.51*hit)
     })
   })

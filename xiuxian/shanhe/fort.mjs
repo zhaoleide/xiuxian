@@ -91,24 +91,63 @@ export function parapets(ctx,c,art) {
         masonry(ctx,art,q.x-half*u,q.y-b.h*u*.5-2*u,b.w*u,b.h*u+4*u,u,shade)
         ctx.restore()
       }
-      fill(front,profile(1,1.5),'#120e1390')
+      const soffit=front.map(([x,y],i)=>{
+        const t=i/(front.length-1)
+        const rim=Math.min(1,Math.sin(Math.PI*t)*3.2)
+        const arch=Math.sin(Math.PI*3*t)**2
+        return [x,y+u*(.115+rim*(1.58-1.18*arch))]
+      })
+      ctx.beginPath()
+      for(const [x,y] of soffit)ctx.lineTo(x,y+u*.09)
+      ctx.strokeStyle='#12202199';ctx.lineWidth=u*.23;ctx.stroke()
+      fill(front,soffit,'#15172087')
+      ctx.beginPath()
+      for(const [x,y] of soffit)ctx.lineTo(x,y-u*.053)
+      ctx.strokeStyle='#342d2eaf';ctx.lineWidth=u*.14;ctx.stroke()
+      ctx.strokeStyle='#bca588a8';ctx.lineWidth=u*.073;ctx.stroke()
       fill(top,front,'#d6bd8b28')
     }
     for(const d of [-1,1]){
-      ctx.beginPath()
-      for(let i=0;i<=b.w;i+=.25){
-        const p={x:b.x-half+i,y:b.y+d*(b.h/2-.12)},top=project(c,p)
-        ctx.lineTo(top.x,top.y-.55*u)
+      const at=i=>project(c,{x:b.x-half+i,y:b.y+d*(b.h/2-.12)})
+      function rail(height,width,color){
+        ctx.beginPath()
+        for(let i=0;i<=b.w;i+=.25){
+          const p=at(i)
+          ctx.lineTo(p.x,p.y-height*u)
+        }
+        ctx.strokeStyle=color;ctx.lineWidth=u*width;ctx.stroke()
       }
-      ctx.strokeStyle=b.wood?'#4c2c17':'#47403e';ctx.lineWidth=u*.23;ctx.stroke()
-      ctx.strokeStyle=b.wood?'#754629':'#9d9388';ctx.lineWidth=u*.16;ctx.stroke()
-      ctx.strokeStyle=b.wood?'#bf925c':'#d7cabc';ctx.lineWidth=u*.062;ctx.stroke()
-      for(let i=0;i<=b.w;i+=3){
-        const p=project(c,{x:b.x-half+i,y:b.y+d*(b.h/2-.1)})
-        ctx.fillStyle=b.wood?'#64402a':'#a39887';ctx.fillRect(p.x-.09*u,p.y-.8*u,u*.18,u*.96)
-        ctx.fillStyle='#42382e';ctx.fillRect(p.x-.15*u,p.y-.76*u,u*.3,.08*u)
-        ctx.fillStyle=b.wood?'#d3a071':'#dfd8c9';ctx.fillRect(p.x-.16*u,p.y-.84*u,u*.32,.09*u)
-        if(i%9===0)paint(ctx,art,b.wood?'post':'stoneLight',p.x,p.y,1)
+      const wood=b.wood
+      rail(-.047,.16,'#161c22a0')
+      rail(.08,.205,wood?'#573927':'#635d52')
+      rail(.14,.06,wood?'#b08961':'#c3b39a')
+      const n=Math.max(4,4*Math.round(b.w/11.75))
+      for(let j=0;j<n;j++){
+        const p=at(b.w*(j+.5)/n)
+        const width=u*(wood?.09:.125)
+        ctx.fillStyle=wood?'#694027':'#756858'
+        ctx.fillRect(p.x-width*.5,p.y-.51*u,width,.62*u)
+        ctx.fillStyle=wood?'#c29a64':'#c0af95'
+        ctx.fillRect(p.x-width*.5,p.y-.51*u,width*.38,.55*u)
+      }
+      rail(.516,.204,wood?'#482618':'#544c46')
+      rail(.556,.148,wood?'#855538':'#978b7a')
+      rail(.614,.055,wood?'#cf996b':'#e2d6bc')
+      for(let j=0;j<=n;j++){
+        const p=at(j*b.w/n),x=p.x,y=p.y
+        const grad=ctx.createLinearGradient(x-.1*u,0,x+.1*u,0)
+        grad.addColorStop(0,wood?'#c19164':'#d6cab1')
+        grad.addColorStop(.32,wood?'#916040':'#afa48e')
+        grad.addColorStop(1,wood?'#53311e':'#5d5549')
+        ctx.fillStyle=grad;ctx.fillRect(x-.1*u,y-.82*u,.2*u,.914*u)
+        for(const [h,w] of [[.04,.381],[.153,.273],[.74,.261],[.84,.3]]){
+          ctx.fillStyle=wood?'#543521':'#524c42'
+          ctx.fillRect(x-.5*w*u,y-h*u,w*u,.083*u)
+          ctx.fillStyle=wood?'#b48459':'#d2c4a8'
+          ctx.fillRect(x-.5*w*u,y-h*u,w*u,.039*u)
+        }
+        ctx.fillStyle=grad;ctx.beginPath();ctx.arc(x,y-u*.922,u*.109,0,Math.PI*2);ctx.fill()
+        if(j%(n/4)===0)paint(ctx,art,wood?'post':'stoneLight',x,y-.1*u,wood?1.08*u:1.045*u)
       }
     }
   }

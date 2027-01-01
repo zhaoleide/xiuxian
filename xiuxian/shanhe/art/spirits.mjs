@@ -1,4 +1,5 @@
-import {part,pair,node,ink,brass,ivory,ice,blood,steel,walnut,eyes,horns,tusks,sides,tau} from './parts.mjs'
+import {part,pair,node,ink,brass,ivory,ice,blood,steel,walnut,eyes,horns,tusks,sides,tau,stepLeg} from './parts.mjs'
+import {footstep} from '../choreography.mjs'
 
 export function giant(root,kind,motion){
   const magma=kind==='magma',ape=kind==='ape',snow=kind==='yeti'||ape,rolling=kind==='boulder'
@@ -27,6 +28,7 @@ export function giant(root,kind,motion){
   if(rolling){
     motion.push(({phase,move,hit,load})=>{
       core.rotation.x=phase*move-.1*load+.51*hit
+      core.rotation.z=(1-move)*.065*Math.cos(phase)
       core.position.y=.664+.093*Math.sin(phase*2)+.21*hit
     })
     return
@@ -58,19 +60,28 @@ export function giant(root,kind,motion){
       if(magma||ape)p(power,[s*.12,.03,.116-i*.11],[s*(.46+i*.064),.39,-.15-i*.23],.114)
     }
   })
-  const legs=pair(core,.268,-.29,-.061,({e,p})=>{
-    e(trim,0,-.2,0,.218,.339,.236)
-    p(hide,[0,-.33,0],[0,-.63,.062],.177,.125)
-    e(hide,0,-.561,.114,.203,.127,.273)
+  const legs=pair(core,.268,-.29,-.061,({e})=>{
+    e(trim,0,-.174,0,.218,.289,.236)
   })
+  const shins=legs.map(l=>part(l,0,-.36,0,({p})=>p(hide,[0,0,0],[0,-.31,0],.177,.125)))
+  const feet=shins.map((l,i)=>{
+    const foot=part(l,0,-.31,0,({e})=>e(hide,0,0,.097,.203,.127,.273))
+    foot.name=i?'BootL':'BootR'
+    arms[i].name=i?'ArmL':'ArmR'
+    return foot
+  })
+  const stride=(ape||magma?2.5:1.72)/size
   motion.push(({phase,move,hit,load})=>{
-    core.position.y=.94+.051*Math.cos(phase*2)-.19*load
+    core.position.x=.061*move*Math.sin(phase-1.25)
+    core.position.y=.986-.147*load-move*(.074+.043*Math.cos(phase*2))
     core.rotation.x=.153+.221*hit-.14*load
     head.rotation.x=-core.rotation.x*.68
+    head.rotation.y=.071*Math.cos(phase-.34)
     arms.forEach((a,i)=>{
-      a.rotation.x=-.29-2.35*load-.85*hit+sides[i]*.52*Math.sin(phase)*move
-      a.rotation.z=sides[i]*(.17+.36*load)
-      legs[i].rotation.x=-sides[i]*.593*Math.sin(phase)*move
+      a.rotation.x=-.29-2.35*load-.85*hit-sides[i]*.52*Math.cos(phase-.16)*move
+      a.rotation.z=sides[i]*(.17+.36*load+.031*Math.sin(phase-.2))
+      const foot=footstep(phase/tau,sides[i],stride,0)
+      stepLeg(legs[i],shins[i],feet[i],foot,move,.128,.51)
     })
   })
 }

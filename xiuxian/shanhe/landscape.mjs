@@ -1,3 +1,4 @@
+import {herbs} from './breeze.mjs'
 import {CHUNK, TY, area, decorations} from './scenery.mjs'
 import {rng,zoneAt} from './world.mjs'
 import {paint} from './atlas.mjs'
@@ -207,7 +208,8 @@ export function landscape(art){
       const props=decorations(m,i,j)
       for(const p of props){
         const dx=p.x-i*CHUNK,dy=p.y-j*CHUNK
-        p.bake=p.w<2.5&&dx>p.w&&dx<CHUNK-p.w&&dy>p.w*2&&dy<CHUNK-.5
+        const live=(herbs.has(p.type)&&p.w>1.12)||p.type==='lotus'
+        p.bake=!live&&p.w<2.5&&dx>p.w&&dx<CHUNK-p.w&&dy>p.w*2&&dy<CHUNK-.5
       }
       data={props:props.filter(p=>!p.bake),details:props.filter(p=>p.bake)}
     }else cache.delete(k)

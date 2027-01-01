@@ -4,6 +4,7 @@ import {human} from '../../src/view.mjs'
 import {createBeast} from '../../src/beast.mjs'
 import {post} from '../../src/training.mjs'
 import {creatureShape} from './creatures.mjs'
+import {creatureBeat,cycleFrames} from '../creature-motion.mjs'
 import {poses} from '../poses.mjs'
 
 const model=await new GLTFLoader().loadAsync('../../assets/bridge.glb')
@@ -42,12 +43,16 @@ window.bake=name=>{
   out.width=8*size;out.height=frames*size
   const ctx=out.getContext('2d')
   for(let r=0;r<frames;r++){
-    const time=duration*r/frames
-    const a=clip==='Beast'
-      ?{moving:r>0&&r<9,action:r>=9?(r<11?'Windup':'Pounce'):null,animMs:r>=11?(r-10)*93:r>=9?(r-8)*215:0}
-      :{action:clip,animMs:time*1000}
     if(actor.frame)actor.frame(r)
-    else actor.animate(a,time*1000,duration/(clip==='Beast'?8:frames),{})
+    else if(clip==='Beast'){
+      const {move,load,hit,hurt,phase}=creatureBeat(r)
+      const a={moving:!!move,action:hurt?'Stunned':hit?'Pounce':load?'Windup':null,
+        animMs:hit?Math.asin(hit)*310/Math.PI:load*480,flashMs:hurt?120:0}
+      actor.animate(a,phase*175,Math.PI*2/(15*cycleFrames),{})
+    }else{
+      const time=duration*r/frames
+      actor.animate({action:clip,animMs:time*1000},time*1000,duration/frames,{})
+    }
     for(let col=0;col<8;col++){
       pivot.rotation.y=Math.PI/2-col*Math.PI/4
       renderer.render(scene,camera)

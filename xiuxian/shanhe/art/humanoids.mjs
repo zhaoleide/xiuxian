@@ -1,4 +1,5 @@
-import {part,pair,ink,brass,ivory,ice,blood,steel,walnut,eyes,horns,sides} from './parts.mjs'
+import {part,pair,ink,brass,ivory,ice,blood,steel,walnut,eyes,horns,sides,stepLeg,tau} from './parts.mjs'
+import {footstep} from '../choreography.mjs'
 const uniforms={
   bandit:[0x912819,0x482825,'blade','wrap'], archer:[0x335e44,0x223430,'bow','hat'],
   handler:[0x80341c,0x332029,'whip','fur'], javelin:[0xa5652f,0x6a2213,'spear','wrap'],
@@ -138,21 +139,37 @@ export function humanoid(root,kind,motion){
     e(armor,0,-.346,.035,.093,.164,.097)
     e(brass,0,-.394,.04,.096,.035,.103)
   })
-  arms.forEach((a,i)=>weapon(a,arm,sides[i]))
+  arms.forEach((a,i)=>{
+    a.name=i?'ArmL':'ArmR'
+    weapon(a,arm,sides[i])
+  })
   const legs=pair(torso,.128,-.089,0,({e,p})=>{
-    p(trim,[0,0,0],[0,-.48,.034],.123,.09)
-    p(ink,[0,-.44,.034],[0,-.765,-.02],.104,.065)
-    e(ink,0,-.753,.063,.108,.082,.177)
+    p(trim,[0,0,0],[0,-.45,0],.123,.09)
+    e(trim,0,-.431,0,.093,.094,.102)
+  })
+  const shins=legs.map(l=>part(l,0,-.44,0,({p})=>p(ink,[0,0,0],[0,-.334,0],.104,.065)))
+  const boots=shins.map((l,i)=>{
+    const shoe=part(l,0,-.323,0,({e})=>e(ink,0,0,.061,.108,.082,.177))
+    shoe.name=i?'BootL':'BootR'
+    return shoe
   })
   motion.push(({phase,move,hit,load})=>{
-    torso.position.y=(mount?1.29:.9)+move*.037*Math.sin(phase*2)-load*.102
-    torso.rotation.x=hit*.34+move*.13
-    head.rotation.x=-hit*.27
+    const sway=Math.cos(phase)
+    torso.position.y=(mount?1.29:.9)+move*(mount?.05*Math.cos(phase*2):-.054-.033*Math.cos(phase*2))-load*.102
+    torso.rotation.x=hit*.34+move*.125-.083*load
+    torso.position.x=move*.029*Math.sin(phase-1.24)
+    head.rotation.y=-sway*(move?.089:.055)
+    head.rotation.x=-hit*.27-.038*move*Math.cos(phase*2-.52)
     arms.forEach((a,i)=>{
       a.rotation.z=sides[i]*(.23+(robe?.42:0)+(i?0:.44)*load)
-      a.rotation.x=-(i?.38:.6)+sides[i]*move*.47*Math.sin(phase)-(i?.45:1.38)*hit
-      legs[i].rotation.x=mount?-.6:sides[i]*move*.53*Math.sin(phase)
-      legs[i].rotation.z=mount?sides[i]*.54:0
+      a.rotation.x=-(i?.38:.6)-sides[i]*move*(mount?.19:.5)*Math.cos(phase+.11)-(i?.45:1.38)*hit
+      if(mount){
+        legs[i].rotation.x=-.79;legs[i].rotation.z=sides[i]*.54
+        shins[i].rotation.x=.66
+      }else{
+        const foot=footstep(phase/tau,sides[i],1.72,0)
+        stepLeg(legs[i],shins[i],boots[i],foot,move,.084,.69)
+      }
     })
   })
 }

@@ -27,7 +27,9 @@ atlas('frontier','sandHouse tent snowHome treeHome ship tea',
 export const sheets=Array.from(new Set(Object.values(sprites).map(s=>s.sheet)))
 export async function loadImage(src){
   const img=new Image()
-  img.src=globalThis.__offlineAssets?.[src]||src
+  // A published sheet must never be paired with an older row layout.
+  const revision=globalThis.__SHANHE_POSES__
+  img.src=globalThis.__offlineAssets?.[src]||(revision&&src.endsWith('.webp')?src+'?v='+revision:src)
   await img.decode()
   return typeof createImageBitmap==='function'?createImageBitmap(img):img
 }

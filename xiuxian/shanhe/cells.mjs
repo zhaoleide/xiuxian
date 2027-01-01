@@ -1,3 +1,6 @@
+import {crops} from './frame-crops.mjs'
+export {visibleBounds} from './art/frames.mjs'
+
 // Cache only visible, scaled pixels. A 32-enemy fight can reuse the same
 // facing and pose many times. Keep a hard budget even during continuous zoom.
 export function pixelCache(limit){
@@ -22,45 +25,19 @@ export function pixelCache(limit){
     return v
   }
 }
-export function visibleBounds(pixels,w,h){
-  let x0=w,y0=h,x1=-1,y1=-1
-  for(let y=0;y<h;y++){
-    let a=0,b=w-1
-    while(a<w&&!pixels[(y*w+a)*4+3])a++
-    if(a===w)continue
-    while(b>a&&!pixels[(y*w+b)*4+3])b--
-    x0=Math.min(x0,a)
-    x1=Math.max(x1,b)
-    y0=Math.min(y0,y)
-    y1=y
-  }
-  if(x1<0)return null
-  const x=Math.max(0,x0-1),y=Math.max(0,y0-1)
-  return [x,y,Math.min(w,x1+2)-x,Math.min(h,y1+2)-y]
-}
-
 const frames=pixelCache(4_500_000)
 const bounds=new Map()
-let sample
-function crop(picture,key,sx,sy,size){
-  if(bounds.has(key))return bounds.get(key)
-  sample??=document.createElement('canvas')
-  if(sample.width<size||sample.height<size)sample.width=sample.height=size
-  const ctx=sample.getContext('2d',{willReadFrequently:true})
-  ctx.clearRect(0,0,size,size)
-  ctx.drawImage(picture,sx,sy,size,size,0,0,size,size)
-  let r
-  try{r=visibleBounds(ctx.getImageData(0,0,size,size).data,size,size)}
-  catch{/* Browsers that disable pixel reads can still draw a full cell. */}
-  r??=[0,0,size,size]
-  bounds.set(key,r)
-  return r
+export function frameBounds(sheet,column,row,size){
+  if(!Object.hasOwn(crops,sheet))return [0,0,size,size]
+  if(!bounds.has(sheet))bounds.set(sheet,atob(crops[sheet]))
+  const bytes=bounds.get(sheet),i=(row*8+column)*4
+  return [bytes.charCodeAt(i),bytes.charCodeAt(i+1),bytes.charCodeAt(i+2),bytes.charCodeAt(i+3)]
 }
 export function blit(ctx,sheet,picture,column,row,size,x,y,dimension,flash=0){
   const dim=Math.round(dimension),id=sheet+'/'+column+'/'+row
   const v=frames(id+'/'+dim,()=>{
     const left=column*size,top=row*size,ratio=dim/size
-    const [dx,dy,w,h]=crop(picture,id,left,top,size)
+    const [dx,dy,w,h]=frameBounds(sheet,column,row,size)
     const tile=document.createElement('canvas')
     tile.width=Math.max(1,Math.round(w*ratio))
     tile.height=Math.max(1,Math.round(h*ratio))
@@ -69,7 +46,7 @@ export function blit(ctx,sheet,picture,column,row,size,x,y,dimension,flash=0){
     tile.getContext('2d').drawImage(picture,left+dx,top+dy,w,h,0,0,tile.width,tile.height)
     return tile
   })
-  const px=Math.round(x+v.dx),py=Math.round(y+v.dy)
+  const px=x+v.dx,py=y+v.dy
   ctx.drawImage(v,px,py)
   if(flash>0){
     // Re-light only the struck sprite, using the opacity of its existing frame.

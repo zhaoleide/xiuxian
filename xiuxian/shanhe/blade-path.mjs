@@ -1,0 +1,80 @@
+import {bodyPose} from './choreography.mjs'
+import {projectJoint} from './stage-light.mjs'
+import {halo,jade,violet,sat,blue,gold} from './spell-light.mjs'
+import {TY} from './scenery.mjs'
+import {skill} from './skills.mjs'
+
+// Sample the actual moving joint. This short, local glint leads into the
+// separate ground-space strike that describes the attack's reach.
+export function bladePath(a,t,u,pose){
+  if(!a.action?.startsWith('Slash')&&a.actionId!=='s0')return []
+  const contact=skill(a.actionId)?.windup??.17
+  const age=t-a.actionStart
+  if(age<contact*.55||age>contact+.127)return []
+  const span=Math.min(.071,age-contact*.45),points=[]
+  for(let i=0;i<=8;i++){
+    const body=i===8&&pose?pose:bodyPose(a,t-span*(1-i/8))
+    const tip=projectJoint(body,'Tip',u),hilt=projectJoint(body,'Blade',u)
+    points.push({...tip,hilt})
+  }
+  return points
+}
+
+export function bladeLight(c,x,y,u,h,g,pose){
+  if(!pose||!h.action||h.action==='Dodge')return
+  const arc=bladePath(h,g.time,u,pose)
+  const thunder=g.p.school==='thunder'
+  c.save();c.translate(x,y)
+  // The crowd outline belongs to the body. The ribbon carries its own
+  // light, without another blurred silhouette for each strip and spark.
+  c.shadowColor='transparent'
+  c.shadowBlur=0
+  c.globalCompositeOperation='lighter'
+  if(arc.length){
+    const color=thunder?blue:h.step===3?gold:jade
+    const t=g.time-h.actionStart-(skill(h.actionId)?.windup??.17)
+    const glow=sat((t+.064)*16)*sat((.127-t)*14)
+    let previous
+    c.strokeStyle=color.light
+    c.lineWidth=u*.016
+    for(let i=0;i<arc.length;i++){
+      const p=arc[i],k=i/(arc.length-1)
+      const f=k*.55+.08
+      p.ix=p.x+(p.hilt.x-p.x)*f;p.iy=p.y+(p.hilt.y-p.y)*f
+      if(previous){
+        const a=previous
+        c.globalAlpha=glow*k*.42
+        c.fillStyle=color.mid
+        c.beginPath();c.moveTo(a.x,a.y);c.lineTo(p.x,p.y)
+        c.lineTo(p.ix,p.iy);c.lineTo(a.ix,a.iy);c.closePath();c.fill()
+        c.globalAlpha=glow*k*.91
+        c.beginPath();c.moveTo(a.x,a.y);c.lineTo(p.x,p.y);c.stroke()
+      }
+      previous=p
+    }
+    c.globalAlpha=1
+    halo(c,previous.x,previous.y,u*.31,color.edge,1,glow)
+  }else if(pose.weight>.05){
+    const hand=projectJoint(pose,thunder?'FistL':'Tip',u)
+    const tint=thunder?violet:jade,level=.83*pose.load+pose.reach
+    halo(c,hand.x,hand.y,u*.48,tint.mid,1,level*.88)
+    halo(c,hand.x,hand.y,u*.175,tint.light,1,level)
+    for(let i=0;i<5;i++){
+      const a=g.time*13+i*Math.PI*.4
+      const r=u*(.28-.14*pose.reach)
+      halo(c,hand.x+r*Math.sin(a),hand.y+r*Math.cos(a)*.72,u*.065,tint.edge,1,level)
+    }
+  }
+  c.restore()
+}
+
+// Recoil is visual only. Keep enemy feet, bars, target selection and all
+// collision tests at the simulation's location.
+export function reaction(e,hero,t){
+  const age=t-(e.flash-.13)
+  if(!(age>0&&age<.17)||e.dummy)return null
+  const dx=e.x-hero.x,dy=e.y-hero.y
+  const k=age/.17
+  const strength=(e.boss?.036:.143)*Math.sin(k*Math.PI)*(1-k)**.61/(Math.hypot(dx,dy)||1)
+  return {x:dx*strength,y:dy*TY*strength}
+}

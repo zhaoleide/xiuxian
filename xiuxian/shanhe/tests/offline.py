@@ -12,6 +12,7 @@ with TemporaryDirectory() as tmp, surface() as (browser,_):
     page=context.new_page()
     page.set_default_timeout(85000)
     bad=[]
+    page.on('console',lambda msg:bad.append(msg.text) if 'Using pose sheets' in msg.text else None)
     page.on('pageerror',lambda e:bad.append(str(e)))
     source=bundle.as_uri()
     if '--file' not in sys.argv:

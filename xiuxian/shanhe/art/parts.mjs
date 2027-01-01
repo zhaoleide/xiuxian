@@ -76,3 +76,19 @@ export function horns({p},x,y,z,size,c=brass){
 export function pair(body,x,y,z,draw){
   return sides.map(s=>part(body,s*x,y,z,t=>draw(t,s)))
 }
+
+// The model faces +Z. Solve the thigh and shin in its sagittal plane,
+// compensating for torso pitch and for the creature's baked scale.
+export function stepLeg(thigh,shin,boot,step,move,sole,lift){
+  const torso=thigh.parent,root=torso.parent
+  const pitch=torso.rotation.x
+  const a=-shin.position.y,b=-boot.position.y
+  const hip=torso.position.y+thigh.position.y*Math.cos(pitch)-thigh.position.z*Math.sin(pitch)
+  const down=hip+root.position.y/root.scale.y-sole-(step.position[2]-.09)*move*lift
+  const forward=-step.position[1]*move
+  const cos=(down*down+forward*forward-a*a-b*b)/(2*a*b)
+  const knee=Math.acos(Math.min(.99999,Math.max(-.99999,cos)))
+  thigh.rotation.x=-pitch-Math.atan2(forward,down)-Math.atan2(b*Math.sin(knee),a+b*Math.cos(knee))
+  shin.rotation.x=knee
+  boot.rotation.x=step.toe*move*.63-pitch-thigh.rotation.x-knee
+}

@@ -119,6 +119,7 @@ function advance(now,hidden){
   if(!active&&ticks)input.sync()
   for(let i=0;i<ticks;i++){
     step(game,1/30)
+    if(!hidden)render.track(game)
     if(active&&!onlineMode(game)||game.epoch!==epoch)break
   }
   if(game.epoch!==epoch){
@@ -136,7 +137,7 @@ function loop(now){
   if(document.hidden||client.loading)return
   advance(now,false)
   if(!game.paused&&!client.loading&&!client.locked){
-    render.draw(game)
+    render.draw(game,clock.bank/1000)
     client.display(game)
   }
 }

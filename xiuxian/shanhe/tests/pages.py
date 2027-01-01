@@ -13,11 +13,17 @@ with TemporaryDirectory() as folder:
         page = browser.new_page(viewport={'width': 1366, 'height': 768})
         page.set_default_timeout(60000)
         errors = []
+        resources=[]
+        page.on('response',lambda r:resources.append(r.url.split('?')[0]))
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('response', lambda r: errors.append(r.url) if r.status >= 400 else None)
         assert page.goto(root).ok and '山河篇' in page.title(), page.title()
         page.wait_for_selector('#dock')
         assert page.url == root
+        assert any(u.startswith(root+'assets/') and u.endswith('.glb') for u in resources), 'no live player rig'
+        assert not any('/hero-' in u and u.endswith('.webp') for u in resources), 'fallback character art loaded'
+        assert any('/assets/wolf.webp?v=' in u for u in page.evaluate(
+            "performance.getEntriesByType('resource').map(r=>r.name)")), 'missing animation cache version'
         assert page.locator('link[rel="canonical"]').evaluate('link => link.href') == root
         assert '听雷渡' in page.locator('#zone').inner_text()
         page.keyboard.press('b')

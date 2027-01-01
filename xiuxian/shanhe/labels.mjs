@@ -63,6 +63,7 @@ function bar(c,x,y,w,frac,color){
   c.fillStyle=color;c.fillRect(left,y,w*clamp(frac,0,1),4)
   c.fillStyle='#ffffff45';c.fillRect(left,y,w,1)
 }
+const nameHeight=e=>e.boss?3.25:e.kind==='rider'?2.96:e.dummy||e.elite||e.nest?2.54:1.97
 function units(c,cam,g,size,protectedHero){
   const u=cam.u,occupied=[],reserved=[]
   if(protectedHero)reserved.push({x:protectedHero.x,half:Math.max(32,.7*u),
@@ -75,8 +76,7 @@ function units(c,cam,g,size,protectedHero){
   for(const e of set){
     const {x,y}=project(cam,e)
     if(x<-60||x>cam.w+60||y<-30||y>cam.h+120)continue
-    const dz=(e.boss?3.25:e.kind==='rider'?2.96:e.dummy||e.elite||e.nest?2.54:1.97)*u
-    let py=Math.round(y-dz)
+    let py=Math.round(y-nameHeight(e)*u)
     const strong=priority(e)
     const width=e.boss?107:e.elite||e.nest?68:crowd?32:44
     const text=e.dummy?e.name:e.level+'  '+e.name
@@ -142,7 +142,12 @@ function numbers(c,cam,g,size,hero,debuff){
     if(drop&&Math.abs(x-hero.x)<cam.u*1.36&&Math.abs(p.y-hero.y)<cam.u*2.2){
       x=hero.x+(x<hero.x?-1:1)*cam.u*1.4
     }
-    let y=p.y-cam.u*(drop?.81:2.32)-k*42
+    // A practice target always has a caption. Start above the name so
+    // consecutive cuts keep their full rising arc without crossing the text.
+    const post=g.practice
+    const training=f.kind==='hit'&&post&&post.x===f.x&&post.y===f.y
+    const rise=training?cam.u*nameHeight(post)+size+14:cam.u*(drop?.81:2.32)
+    let y=p.y-rise-k*42
     if(x<0||x>cam.w||y>cam.h+80)continue
     const gap=size+(f.crit?12:5)
     // Keep large groups of damage numbers off the player's head and fan

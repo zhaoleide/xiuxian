@@ -104,9 +104,10 @@ function buildTowns(m){
         ['willow',-11,1.8,6],['blossom',12.5,.8,5.8],['maple',2,-9,5.2],
         ['pavilion',-14,8.5,6,true],['cottage',17,8,7,true],['shopRed',9,11,5.4,true],
         ['basket',-7.8,-3.4,1.8],['wagon',-6.5,1.5,3.1],['post',-1.9,-4.8,1.15],
-        ['post',4.6,-4.1,1.2],['post',-4.2,7,1.25],['post',9.3,6.4,1.1],
+        // Keep both sides of the sword drill in view from the high camera.
+        ['post',4.6,-4.1,1.2],['post',-4.2,7,1.25],['post',5.9,7.5,1.1],
         ['arch',0,-15,7],['well',4,4.3,2.4,true],['pine',-16,13,5.9],
-        ['willow',13.5,13.5,7.2],['willow',-4,16,7.1],['flower',-4.2,-4.4,1.7],
+        ['willow',14.7,13.5,7.2],['willow',-4,16,7.1],['flower',-4.2,-4.4,1.7],
         ['banner',-8.6,-5,1],['boat',-1,22,6.7],['boat',8,24,5]
       ])add(type,x+dx,y+dy,w,!!solid)
       continue

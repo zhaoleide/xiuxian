@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {webAssets,webRoot} from './shanhe/build.mjs'
 
 const site=new URL('../docs/',import.meta.url)
-if(webAssets.some(path=>!path.endsWith('.webp'))){
+if(webAssets.some(path=>!path.endsWith('.webp')&&path!=='assets/qingzhou.glb')){
   throw Error('Pages 需要带 libwebp 的 FFmpeg，请安装后取消 SHANHE_PNG 再构建。')
 }
 await mkdir(new URL('assets/',site),{recursive:true})
@@ -37,4 +37,4 @@ for(const folder of ['tingleidu','tingleidu-v2','shanhe']){
   await mkdir(new URL(folder+'/',site),{recursive:true})
   await writeFile(new URL(folder+'/index.html',site),redirect)
 }
-console.log('GitHub Pages: main /docs ·',webAssets.length,'WebP')
+console.log('GitHub Pages: main /docs ·',webAssets.length-1,'WebP + Qingzhou rig')

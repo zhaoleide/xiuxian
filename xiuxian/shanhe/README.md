@@ -87,7 +87,11 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 构建同时生成独立文件 `xiuxian/dist/山河篇.html` 和可放在任意子目录的网页 `xiuxian/dist/xiuxian/shanhe/`。安装带 libwebp 的 FFmpeg 可以缩小图集。无 FFmpeg 或设置 `SHANHE_PNG=1` 时直接使用 PNG。无需网络资源或游戏服务端。[线上发布](../../README.md#开发与发布)使用 `npm run pages --prefix xiuxian`，从 `main` 提供山河篇。`npm run build --prefix xiuxian` 仍可生成问心篇的本地单文件版。
 
-运行时使用 ES 模块、固定每秒 30 步的战斗模拟和 Canvas 2D 绘制。人物与怪物用 Three.js 模型生成八向动作图集，图集已入库。只有修改模型才需要运行 `python3 xiuxian/shanhe/art/bake.py` 重新渲染。
+战斗模拟固定每秒 30 步。画面在相邻两步之间插值，人物、敌人、镜头和鼠标指向使用同一套显示坐标。过图、读档和传送时会丢弃旧位置。角色迈步依据实际路程，剑尖拖光、掌中蓄雷和影子跟随关节。回到听雷渡，试着经过铁匠铺、从花树下回身，再去试剑桩连击。
+
+游戏用 ES 模块和 Canvas 2D 绘制，无需在玩家设备上启用 WebGL。主角和村民共用仓库里的 `xiuxian/assets/bridge.glb`。浏览器按骨骼姿势、服饰和附近光源即时绘制。线上模型为 `assets/qingzhou.glb`，单文件内嵌同一份数据。模型加载失败时自动改用备用八向人物图集。
+
+妖兽按所在地区加载，每种有八个方向，每个方向包含 12 个移动姿势、4 个待机姿势、3 个蓄力姿势、3 个出击姿势和 1 个受击姿势。图集已入库。修改模型或动作行定义后，运行 `python3 xiuxian/shanhe/art/bake.py` 重新渲染，也可在命令末尾指定名称，如 `wolf horn`。脚本会把每格的可见边界写入 `frame-crops.mjs`，避免战斗中读取像素。如果直接替换了图集，给脚本传入 `--bounds-only` 可以只刷新边界。重新构建时会更新图集缓存版本。
 
 ## 复测
 
@@ -104,6 +108,12 @@ python3 xiuxian/shanhe/tests/browser.py --dist
 python3 xiuxian/shanhe/tests/client.py
 python3 xiuxian/shanhe/tests/effects.py
 python3 xiuxian/shanhe/tests/dragon_light.py
+python3 xiuxian/shanhe/tests/figure.py
+python3 xiuxian/shanhe/tests/movement.py
+python3 xiuxian/shanhe/tests/pan.py
+python3 xiuxian/shanhe/tests/ambient.py
+python3 xiuxian/shanhe/tests/water.py
+python3 xiuxian/shanhe/tests/scene.py
 python3 xiuxian/shanhe/tests/release.py
 python3 xiuxian/shanhe/tests/expedition.py
 python3 xiuxian/shanhe/tests/recovery.py

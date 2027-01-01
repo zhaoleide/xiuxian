@@ -2,6 +2,7 @@
 // and a standalone file, using the same production bundle and local artwork.
 import {build} from 'esbuild'
 import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
@@ -21,17 +22,24 @@ function sheetFormat(){
 }
 const ext=sheetFormat()
 const assetPath=name=>name.replace(/\.png$/,ext)
+const rig='assets/qingzhou.glb'
+const mesh=await readFile('../assets/bridge.glb')
+const all=(await readdir('assets')).filter(n=>/\.(png|webp)$/.test(n)).sort()
+const images=createHash('sha256')
+for(const name of all)if(name.endsWith('.webp'))images.update(await readFile('assets/'+name))
+const revision=images.digest('hex').slice(0,12)
 const result=await build({
   absWorkingDir:process.cwd(),entryPoints:['main.mjs'],bundle:true,write:false,format:'esm',target:'es2022',
-  minify:true,legalComments:'inline',define:{'globalThis.__SHANHE_DEV__':'false','globalThis.__SHANHE_SHEET_EXT__':JSON.stringify(ext)}
+  minify:true,legalComments:'inline',define:{'globalThis.__SHANHE_DEV__':'false','globalThis.__SHANHE_SHEET_EXT__':JSON.stringify(ext),
+    'globalThis.__SHANHE_RIG__':JSON.stringify(rig),'globalThis.__SHANHE_POSES__':JSON.stringify(revision)}
 })
 const script=result.outputFiles[0].text
 const css=((await read('style.css'))+'\n'+await read('panels.css')).replaceAll('../assets/','assets/').replaceAll('.png',ext)
 const page=(await read('index.html')).replace('../assets/portrait.png','assets/portrait'+ext)
   .replace('<link rel="stylesheet" href="panels.css">','').replace('main.mjs','game.js')
 const common=['portrait.png','skills.png']
-const all=(await readdir('assets')).filter(n=>/\.(png|webp)$/.test(n)).sort()
-const embedded={}
+await writeFile(out+'/'+rig,mesh)
+const embedded={[rig]:'data:model/gltf-binary;base64,'+mesh.toString('base64')}
 for(const name of [...all,...common]){
   const src=(common.includes(name)?'../':'')+'assets/'+name
   const path='assets/'+assetPath(name)

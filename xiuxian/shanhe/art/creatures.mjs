@@ -1,6 +1,7 @@
 import {giant,serpent,growing,winged} from './spirits.mjs'
 import {creatureKinds} from '../fauna.mjs'
-import {node,tau} from './parts.mjs'
+import {creatureBeat} from '../creature-motion.mjs'
+import {node} from './parts.mjs'
 import {humanKinds,humanoid} from './humanoids.mjs'
 import {quadruped,crawler} from './beasts.mjs'
 export {creatureKinds}
@@ -17,8 +18,12 @@ export function creatureShape(kind){
   else if(['clam','conch','angler','raven'].includes(kind))winged(body,kind,motion)
   else throw Error('Unknown model '+kind)
   return {body,frame(f){
-    const phase=f>=1&&f<=5?tau*(f-1)/5:f*.43
-    const motionState={phase,move:f>0&&f<6?1:0,load:f===6?1:0,hit:f===7?1:0}
+    const motionState=creatureBeat(f)
+    const {move,phase,hurt,hit}=motionState
+    body.rotation.x=hurt?-.24:0
+    body.rotation.z=hurt?.14:0
+    body.position.y=hurt?-.038:move?0:.023*Math.sin(phase)
+    body.position.z=hit*.124-(hurt?.095:0)
     for(const move of motion)move(motionState)
   }}
 }

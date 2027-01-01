@@ -18,7 +18,7 @@ function begin(g,id,dir,action,duration,cd) {
   const h = g.hero
   h.cooldowns ??= {}
   h.cooldowns[id] = g.time+cd
-  Object.assign(h,{dir,action,actionStart:g.time,actionEnd:g.time+duration,busyUntil:g.time+duration,moving:false})
+  Object.assign(h,{dir,action,actionId:id,actionStart:g.time,actionEnd:g.time+duration,busyUntil:g.time+duration,moving:false})
 }
 
 function trigger(g,id,point) {
@@ -146,7 +146,7 @@ export function tickSpells(g,dt) {
     if (h.hp>0) run(time)
     if (queue !== h.pendingSpells) break
   }
-  if (h.actionEnd<=g.time) h.action = null
+  if (h.actionEnd<=g.time) h.action = h.actionId = null
   if (h.shieldUntil<=g.time) {
     h.shield = 0
     h.blockArrow = false

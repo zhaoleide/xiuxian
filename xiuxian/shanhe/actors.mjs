@@ -1,7 +1,11 @@
+import {bladeLight,reaction} from './blade-path.mjs'
+import {loadFigure} from './figure-model.mjs'
+import {createPortraits} from './portrait.mjs'
 import {blit} from './cells.mjs'
 import {poses,poseAt} from './poses.mjs'
 import {loadImage} from './atlas.mjs'
 import {project} from './scenery.mjs'
+import {forge} from './forge.mjs'
 
 import {localKinds} from './fauna.mjs'
 
@@ -11,9 +15,14 @@ export const roster=region=>common.concat(localKinds(region))
 // Decode only the active region's eight inhabitants. Swap after the full group
 // is available so an aborted load cannot strand a half-drawn character.
 export async function loadCharacters(progress=()=>{},initial='he',decode=loadImage){
+  const figure=decode===loadImage?await loadFigure().then(createPortraits).catch(error=>{
+    console.warn('Using pose sheets',error)
+    return null
+  }):null
   let images=new Map(),revision=0
   async function ensure(region,onProgress=()=>{}){
-    const id=++revision,names=roster(region)
+    const id=++revision
+    const names=figure?['post',...localKinds(region)]:roster(region)
     let n=0
     const next=await Promise.all(names.map(async key=>{
       const img=images.get(key)||await decode('assets/'+key+'.webp')
@@ -23,9 +32,25 @@ export async function loadCharacters(progress=()=>{},initial='he',decode=loadIma
     if(revision===id)images=new Map(next)
   }
   await ensure(initial,progress)
-  return {get:name=>images.get(name),ensure}
+  return {get:name=>images.get(name),ensure,figure}
 }
-export function actor(ctx,c,a,x,y,images,g) {
+export function actor(ctx,c,a,x,y,images,g,live,restore=false) {
+  const frame=live??(a===g.hero||g.npcs?.includes(a)?images.figure?.(a,g,c.u):null)
+  if(frame){
+    const {tile,pixels,sx,sy,sw,sh,ox,oy}=frame
+    const k=c.u/pixels,left=x+(sx-ox)*k,top=y+(sy-oy)*k
+    if(frame.pose.work)forge(ctx,x,y,c.u,frame.pose)
+    ctx.drawImage(tile,sx,sy,sw,sh,left,top,sw*k,sh*k)
+    if(!restore&&a===g.hero)bladeLight(ctx,x,y,c.u,a,g,frame.pose)
+    if(a.flash>g.time){
+      ctx.save()
+      ctx.globalAlpha*=Math.min(.46,(a.flash-g.time)*3.4)
+      ctx.globalCompositeOperation='lighter'
+      ctx.drawImage(tile,sx,sy,sw,sh,left,top,sw*k,sh*k)
+      ctx.restore()
+    }
+    return
+  }
   const {sheet,column,row}=poseAt(a,g.time)
   const data=poses[sheet]
   if(!data)return
@@ -34,29 +59,62 @@ export function actor(ctx,c,a,x,y,images,g) {
   const picture=images.get(sheet)
   if(!picture)return
   const flash=a.flash>g.time?Math.min(.48,(a.flash-g.time)*3.9):0
-  blit(ctx,sheet,picture,column,row,data.size,x-dim/2,y-dim*data.foot,dim,flash)
+  const kick=g.hero&&a!==g.hero&&reaction(a,g.hero,g.time)
+  const dx=kick?kick.x*c.u:0,dy=kick?kick.y*c.u:0
+  blit(ctx,sheet,picture,column,row,data.size,x-dim/2+dx,y-dim*data.foot+dy,dim,flash)
 }
 
-// Use a sequence of actual poses behind the hero. Anchor the last one to the
-// reached position, so a normal roll never leaves a copy in front of the player.
+// Last recoil before the existing burst of golden shards. No live enemy,
+// hit box or health bar persists. Cap the overdraw on mass defeats.
+export function departures(ctx,cam,images,g){
+  let remaining=8
+  for(const f of g.effects){
+    const elapsed=g.time-f.start
+    if(f.kind!=='death'||elapsed<0||elapsed>=.23||!poses[f.rig])continue
+    const p=project(cam,f)
+    const t=elapsed/.23,drift=cam.u*t*(2-t)*.38
+    const recoil={kind:f.rig,scale:f.scale,dir:f.dir,action:'Stunned',actionEnd:f.start+.23}
+    ctx.save()
+    ctx.globalAlpha=.92*(1-t*t)
+    actor(ctx,cam,recoil,p.x-drift*Math.cos(f.dir),p.y+drift*(.23-.6*Math.sin(f.dir)),images,g)
+    ctx.restore()
+    if(!--remaining)break
+  }
+}
+
+// Cache a few actual poses along the travelled portion of each dash.
+// A WeakMap lets the tiles go with their parent effect when it expires.
+const echoes=new WeakMap()
 export function afterimages(ctx,cam,images,g){
   for(const f of g.effects){
     if(f.kind!=='dash'||!f.id)continue
     const t=(g.time-f.start)/f.duration
     if(t<0||t>=1)continue
     const roll=f.id==='dodge',thrust=f.id==='s4'||f.id==='s10'
-    const a=project(cam,f),b=project(cam,roll?g.hero:{x:f.tx,y:f.ty})
-    const len=Math.hypot(b.x-a.x,b.y-a.y)
-    if(len<cam.u*.67)continue
-    const n=Math.min(4,Math.ceil(len/(cam.u*1.4)))
-    const ghost={kind:'hero',dir:Math.atan2(f.ty-f.y,f.tx-f.x),action:thrust?'Slash3':'Dodge',
-      actionStart:0,actionEnd:1}
+    const dx=f.tx-f.x,dy=f.ty-f.y,len=Math.hypot(dx,dy)
+    const reached=roll||f.id===g.hero.actionId?Math.hypot(g.hero.x-f.x,g.hero.y-f.y):len
+    if(reached<.48||len<.48)continue
+    const n=Math.min(4,Math.ceil(len/1.4))
+    let cache=echoes.get(f)
+    if(!cache||cache.u!==cam.u){
+      cache={u:cam.u,frames:[]}
+      echoes.set(f,cache)
+    }
     ctx.save()
     ctx.globalCompositeOperation='lighter'
     for(let i=0;i<n;i++){
       const k=i/n
-      ctx.globalAlpha=(.13+.33*k)*(1-t*t)
-      actor(ctx,cam,ghost,a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k,images,{time:roll?t*k:.16+.49*k})
+      if(k*len>=reached)break
+      let frame=cache.frames[i]
+      if(!frame){
+        const ghost={kind:'hero',x:f.x+dx*k,y:f.y+dy*k,dir:Math.atan2(dy,dx),
+          action:thrust?'Slash3':'Dodge',actionId:f.id,actionStart:0,actionEnd:thrust?.4:.3}
+        const scene={time:thrust?.13+.084*k:.047+.19*k,p:g.p,region:g.region}
+        frame=cache.frames[i]={ghost,scene,pose:images.figure?.(ghost,scene,cam.u)}
+      }
+      const p=project(cam,frame.ghost)
+      ctx.globalAlpha=(.13+.33*k)*(1-t*t)*Math.min(1,(reached-k*len)*2)
+      actor(ctx,cam,frame.ghost,p.x,p.y,images,frame.scene,frame.pose)
     }
     ctx.restore()
   }
