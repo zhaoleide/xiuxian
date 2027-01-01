@@ -9,6 +9,8 @@ const levelCap=60
 const legacyLevels=[5,10,16,22,28,34,40,46,52]
 const defaultName='陆青舟'
 const relicIds=new Set(['grain','blueprint','blade-forged','antidote','cold','thunder'])
+const shanheFields=['level','xp','school','builds','materials','relics','explored','lastSafe',
+  'timers','config','elapsed','serial','locked','overflow']
 
 function extend(old,name=defaultName){
   const level=old.chapter.qi?legacyLevels[old.cultivation.rank]:1
@@ -84,10 +86,14 @@ function snapshot(p){
   return {...old,name,level,xp,school,builds,materials,relics,explored:list(p.explored),
     lastSafe,timers:{...timers},config:settings(p.config),elapsed,serial,locked,overflow}
 }
-export function parseProfile(raw){
+export function parseProfile(raw,expectedVersion){
   try{
     const data=JSON.parse(raw)
+    valid(expectedVersion===undefined||data.version===expectedVersion)
     if(data.version===3)return snapshot(data)
+    // The old decoder ignores unknown fields. A damaged version digit must
+    // never make it silently discard Shanhe progress during file import.
+    valid(!shanheFields.some(field=>Object.hasOwn(data,field)))
     return extend(baseProfile(raw),label(data.name)?data.name:defaultName)
   }catch{throw Error('存档损坏或版本不兼容')}
 }

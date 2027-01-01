@@ -20,7 +20,7 @@ function load(storage,suffix){
   // A present but unreadable snapshot must never silently roll back to an older save.
   for(const version of [3,2,1]){
     const raw=read(storage,'tingleidu.v'+version+suffix)
-    if(raw!==null)return parseProfile(raw)
+    if(raw!==null)return parseProfile(raw,version)
   }
   return null
 }
@@ -32,7 +32,7 @@ function preserve(storage,k){
   // Avoid decoding a full bag twice per auto-save. Always re-read the slot in
   // case another tab changed it, and only trust the exact text we last wrote.
   if(raw===null||raw===lastWritten.get(storage))return
-  try{parseProfile(raw);return}
+  try{parseProfile(raw,3);return}
   catch{
     for(let i=0;;i++){
       const backup=k+'.corrupt'+(i?'.'+i:'')

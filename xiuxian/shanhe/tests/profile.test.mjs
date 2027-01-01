@@ -360,3 +360,44 @@ test('过期的标签不能写出坏档备份；合法持有者恢复手动卷�
   assert.deepEqual(readSlot(s,2),p)
   assert.equal(s.getItem(slot+'.corrupt'),'broken')
 })
+
+function mislabeled(version){
+  const p=Object.assign(newProfile(),{school:'thunder',level:30,materials:57,relics:['thunder'],timers:{'event-xue':42}})
+  return JSON.stringify({...JSON.parse(encodeProfile(p)),version})
+}
+for(const suffix of ['','.manual.2']){
+  const title=suffix?'手动卷':'自动档'
+  const read=s=>suffix?readSlot(s,2):readProfile(s)
+  const write=(s,p)=>suffix?writeSlot(s,2,p):writeProfile(s,p)
+  test(title+'必须与存储键版本一致，错误版本不能降级读取或回退',()=>{
+    for(const [expected,raw] of [[3,mislabeled(2)],[3,JSON.stringify(legacy(2))],
+      [2,JSON.stringify(legacy(1))],[1,JSON.stringify(legacy(2))]]){
+      const s=new Storage(),k='tingleidu.v'+expected+suffix
+      s.setItem(k,raw)
+      if(expected===3)s.setItem('tingleidu.v2'+suffix,JSON.stringify(legacy()))
+      assert.throws(()=>read(s),/存档/,k)
+      assert.equal(s.getItem(k),raw)
+    }
+  })
+  test(title+'覆盖版本矛盾的原档前先原样备份，包括可独立导入的旧版内容',()=>{
+    const s=new Storage(),p=newProfile(),k=key+suffix
+    write(s,p)
+    for(const [i,raw] of [mislabeled(1),mislabeled(2),JSON.stringify(legacy())].entries()){
+      s.setItem(k,raw)
+      write(s,p)
+      assert.equal(s.getItem(k+'.corrupt'+(i?'.'+i:'')),raw)
+      assert.deepEqual(read(s),p)
+    }
+  })
+}
+for(const v of [1,2])test('文件可直接导入真正的 V'+v+' 角色，拒绝带山河进度的矛盾版本',()=>{
+  const data={...legacy(v),name:'南枝'}
+  const p=parseProfile(JSON.stringify(data))
+  assert.equal(p.name,'南枝')
+  assert.equal(p.level,v===1?5:22)
+  assert.deepEqual(p.pendingSword,data.pendingSword)
+  assert.throws(()=>parseProfile(mislabeled(v)),/存档/)
+  for(const field of ['builds','school','level','xp','materials','relics','timers','lastSafe','explored','config','locked','overflow','serial','elapsed']){
+    assert.throws(()=>parseProfile(JSON.stringify({...data,[field]:newProfile()[field]})),/存档/,field)
+  }
+})
