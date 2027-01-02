@@ -43,10 +43,15 @@ const embedded={[rig]:'data:model/gltf-binary;base64,'+mesh.toString('base64')}
 for(const name of [...all,...common]){
   const src=(common.includes(name)?'../':'')+'assets/'+name
   const path='assets/'+assetPath(name)
-  const data=path.endsWith('.webp')&&name.endsWith('.png')?
-    execFileSync('ffmpeg',['-v','error','-i',src,'-c:v','libwebp','-q:v','92','-f','webp','pipe:1'],{maxBuffer:12*1024*1024}):
-    await readFile(src)
-  await writeFile(out+'/'+path,data)
+  const dst=out+'/'+path
+  let data
+  if(path.endsWith('.webp')&&name.endsWith('.png')){
+    execFileSync('ffmpeg',['-v','error','-y','-i',src,'-c:v','libwebp','-q:v','92',dst])
+    data=await readFile(dst)
+  }else{
+    data=await readFile(src)
+    await writeFile(dst,data)
+  }
   embedded[path]='data:image/'+path.split('.').at(-1)+';base64,'+data.toString('base64')
 }
 await writeFile(out+'/game.js',script)

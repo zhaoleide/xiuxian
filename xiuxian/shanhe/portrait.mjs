@@ -4,14 +4,15 @@
 import {TY,VY} from './scenery.mjs'
 import {lighting} from './stage-light.mjs'
 import {bodyPose} from './choreography.mjs'
+import {createGLPortraits} from './figure-gl.mjs'
 
-const colors={
+export const colors={
   Ink:0x171524,'Hair sheen':0x423749,Skin:0xf4ac7c,'Warm shade':0xa94736,
   Hemp:0xf5e9d0,Seam:0x937047,Flax:0xfff9e5,'Cloud fabric':0x147988,
   Slate:0x123a51,Surf:0x83dfcf,Trousers:0x272334,Cowhide:0x3e2729,Oak:0x85462a,
   Brass:0xffbc4e,Cinnabar:0xff3712,Vermilion:0xd72111,Silver:0xf0ffff,Steel:0x80c2df
 }
-const outfits={
+export const outfits={
   hero:{},
   thunder:{'Cloud fabric':0x5361a2,Slate:0x292451,Surf:0xb5bfff},
   smith:{Ink:0x454045,'Hair sheen':0x716571,Hemp:0x9d5531,Flax:0xfca955,'Cloud fabric':0x623529,Slate:0x302832,Surf:0xb88963},
@@ -107,12 +108,17 @@ function transform(group,pose,p,ox,oy,size,light,box){
   box.x0=x0;box.x1=x1;box.y0=y0;box.y1=y1
 }
 
-export function createPortraits(model){
+export function createPortraits(model,opts={}){
+  const glDraw=opts.forceCPU?null:createGLPortraits(model,colors,outfits,opts)
   const palettes=new Map()
   const vertices=new Float32Array(Math.max(...model.groups.map(g=>g.v.length/6))*4)
   const tiles=new WeakMap()
   const buffers=new Map()
   return (a,g,u,scenery=[])=>{
+    if(glDraw){
+      const rendered=glDraw(a,g,u,scenery)
+      if(rendered!==null)return rendered
+    }
     const kind=a.kind,hero=kind==='hero'
     if(!outfits[kind])return
     const key=hero&&g.p.school==='thunder'?'thunder':kind
@@ -165,8 +171,8 @@ export function createPortraits(model){
     // Keep the entire sword arc in the scratch buffer, but upload a tight
     // rectangle. Grow in blocks so small gestures do not resize the canvas.
     const tile=entry?.tile??document.createElement('canvas')
-    if(!entry||entry.u!==u||tile.width<sw)tile.width=Math.ceil(sw/32)*32
-    if(!entry||entry.u!==u||tile.height<sh)tile.height=Math.ceil(sh/32)*32
+    if(!entry||entry.u!==u||tile.width<sw)tile.width=Math.ceil(sw/16)*16
+    if(!entry||entry.u!==u||tile.height<sh)tile.height=Math.ceil(sh/16)*16
     const ctx=tile.getContext('2d',{willReadFrequently:true})
     ctx.putImageData(image,-sx,-sy,sx,sy,sw,sh)
     entry={tile,pose,light:illumination,sx:0,sy:0,sw,sh,ox:ox-sx,oy:oy-sy,pixels,moment,key,u,dir:a.dir,motion:a.motion,action:a.action}

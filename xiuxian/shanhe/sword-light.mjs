@@ -47,6 +47,11 @@ export function blade(c,x,y,len,dir,pal=jade){
   c.restore()
 }
 
+export function warmBladeArt(){
+  if(typeof document==='undefined')return
+  for(const pal of [jade,gold])if(!blades.has(pal))blades.set(pal,forge(pal))
+}
+
 function flying(c,x,y,angle,len,tail,pal,shine){
   c.save()
   c.translate(x,y);c.rotate(angle)

@@ -275,3 +275,15 @@ export function crescent(c,x,y,r,angle,sweep,width,pal,flatten=.62,dr=0){
   }
   glintTrail(c,points,width,pal)
 }
+
+export function warmSpellArt(){
+  if(typeof document==='undefined')return
+  for(const pal of [jade,violet])if(!engravings.has(pal))engravings.set(pal,engrave(pal))
+  for(const pal of [jade,gold,violet,blue])if(!mist.has(pal))plume(pal)
+  const scratch=document.createElement('canvas')
+  scratch.width=scratch.height=1
+  const q=scratch.getContext('2d')
+  for(const col of ['#46ffdc','#bbfff5','#009f9a','#7435f9','#b391ff','#3059ff','#63cbff','#ffd66b','#f79026','#ff7426','#0b0c15']){
+    halo(q,0,0,1,col,1,0.01)
+  }
+}

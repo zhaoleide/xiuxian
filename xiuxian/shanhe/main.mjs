@@ -135,6 +135,7 @@ function loop(now){
   if(ended||client.locked)return
   frame=requestAnimationFrame(loop)
   if(document.hidden||client.loading)return
+  if(game&&!game.paused&&!onlineMode(game))input.sync()
   advance(now,false)
   if(!game.paused&&!client.loading&&!client.locked){
     render.draw(game,clock.bank/1000)

@@ -200,7 +200,7 @@ function groundBlock(m,art,t,ix,iy,objects){
 export function landscape(art){
   const ground=materials(art.ground)
   const cache=new Map()
-  let map,capacity=56
+  let map,capacity=96
   function block(m,i,j){
     const k=j*1024+i
     let data=cache.get(k)
@@ -217,11 +217,11 @@ export function landscape(art){
     while(cache.size>capacity)cache.delete(cache.keys().next().value)
     return data
   }
-  return (ctx,c)=>{
+  function drawGround(ctx,c){
     const m=c.m
     if(m!==map){map=m;cache.clear()}
     const {x0,x1,y0,y1}=area(c,16)
-    capacity=Math.max(56,(x1-x0+3)*(y1-y0+1)+8)
+    capacity=Math.max(96,(x1-x0+3)*(y1-y0+1)+8)
     const items=[]
     for(let y=y0;y<=y1;y++)for(let x=Math.max(0,x0-1);x<=Math.min(x1+1,m.width/CHUNK-1);x++){
       const b=block(m,x,y),px=c.ox+x*CHUNK*c.u,py=c.oy+y*CHUNK*c.u*TY
@@ -239,4 +239,36 @@ export function landscape(art){
     }
     return items
   }
+  drawGround.warm=(c,dirX=0,dirY=0,budgetMs=1)=>{
+    const m=c?.m
+    if(!m||m!==map)return 0
+    const start=typeof performance!=='undefined'?performance.now():Date.now()
+    const {x0,x1,y0,y1}=area(c,16)
+    const w=c.u*CHUNK,h=w*TY
+    const midX=(x0+x1)*.5+dirX*1.5,midY=(y0+y1)*.5+dirY*1.5
+    const todo=[]
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+      const px=c.ox+x*CHUNK*c.u,py=c.oy+y*CHUNK*c.u*TY
+      if(!(px<c.w&&px+w>=0&&py<c.h&&py+h>=0))continue
+      const b=cache.get(y*1024+x)
+      if(b?.canvas)continue
+      todo.push([Math.hypot(x-midX,y-midY),x,y])
+    }
+    todo.sort((a,b)=>a[0]-b[0])
+    let baked=0
+    for(let i=0;i<todo.length;i++){
+      const [,x,y]=todo[i]
+      const b=block(m,x,y)
+      if(!b.canvas){
+        b.canvas=groundBlock(m,art,ground,x,y,b.details)
+        b.details=null
+        baked++
+        if(baked>=1)break
+      }
+      const now=typeof performance!=='undefined'?performance.now():Date.now()
+      if(now-start>=budgetMs)break
+    }
+    return baked
+  }
+  return drawGround
 }

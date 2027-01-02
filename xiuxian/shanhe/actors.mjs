@@ -61,6 +61,20 @@ export function actor(ctx,c,a,x,y,images,g,live,restore=false) {
   const flash=a.flash>g.time?Math.min(.48,(a.flash-g.time)*3.9):0
   const kick=g.hero&&a!==g.hero&&!a.departing&&reaction(a,g.hero,g.time)
   const dx=kick?kick.x*c.u:0,dy=kick?kick.y*c.u:0
+  const imp=kick?Math.min(1,Math.hypot(kick.x,kick.y)/.28):0
+  const bob=a.moving&&!a.departing&&a!==g.hero?-Math.abs(Math.sin((a.motion?.distance||g.time*2)*3.1+(a.id||0)))*c.u*.045:0
+  const lean=kick?Math.sign(kick.x||Math.cos(a.dir||0)||1)*.13*imp:
+    (a.windup||a.action==='Charge')?Math.cos(a.dir||0)*-.07:0
+  const hop=imp>.005&&!a.boss&&(a.impact?.weight??0)>=2?-c.u*.09*imp:0
+  if(bob||lean||imp>.005){
+    ctx.save()
+    ctx.translate(x+dx,y+dy+bob+hop)
+    if(lean)ctx.transform(1,0,lean,1,0,0)
+    if(imp>.005)ctx.scale(1+.13*imp,1-.10*imp)
+    blit(ctx,sheet,picture,column,row,data.size,-dim/2,-dim*data.foot,dim,flash)
+    ctx.restore()
+    return
+  }
   blit(ctx,sheet,picture,column,row,data.size,x-dim/2+dx,y-dim*data.foot+dy,dim,flash)
 }
 

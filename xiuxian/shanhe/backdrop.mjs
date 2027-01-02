@@ -37,12 +37,14 @@ export function shadows(ctx,items,u,trees){
 export function backdrop(ground,art,parapets,trees){
   const layer=document.createElement('canvas')
   const brush=layer.getContext('2d',{alpha:false})
-  let view,objects,changing=[]
+  let view,objects,changing=[],lastOx,lastOy
   return (ctx,c,p)=>{
     const {w,h,u,m}=c
-    const pad=Math.min(180,Math.ceil(3.6*u))
+    const pad=Math.min(200,Math.ceil(4.2*u))
+    const driftX=view?c.ox-view.ox+pad:0
+    const driftY=view?c.oy-view.oy+pad:0
     if(!view||view.m!==m||view.u!==u||changing.some(([q,visible])=>visibleProp(q,p)!==visible)||view.w!==w+pad*2||view.h!==h+pad*2||
-       Math.abs(c.ox-view.ox+pad)>pad||Math.abs(c.oy-view.oy+pad)>pad){
+       Math.abs(driftX)>pad||Math.abs(driftY)>pad){
       // Pin the cache to world pixels, including when it is rebuilt. Apply
       // the exact camera offset just once, together with the moving props.
       view={...c,w:w+2*pad,h:h+2*pad,ox:Math.round(c.ox)+pad,oy:Math.round(c.oy)+pad}
@@ -62,7 +64,13 @@ export function backdrop(ground,art,parapets,trees){
       }
       objects.sort((a,b)=>a.depth-b.depth)
       shadows(brush,objects,u,trees)
+    }else if(ground.warm&&(Math.abs(driftX)>pad*.45||Math.abs(driftY)>pad*.45)){
+      const moveX=lastOx==null?0:c.ox-lastOx
+      const moveY=lastOy==null?0:c.oy-lastOy
+      const nextView={...c,w:w+2*pad,h:h+2*pad,ox:Math.round(c.ox)+pad,oy:Math.round(c.oy)+pad}
+      ground.warm(nextView,-moveX,-moveY,1)
     }
+    lastOx=c.ox;lastOy=c.oy
     const dx=c.ox-view.ox,dy=c.oy-view.oy
     ctx.drawImage(layer,dx,dy)
     const visible=[]

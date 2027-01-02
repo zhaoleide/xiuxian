@@ -173,3 +173,19 @@
 另在 32 敌压力场景关闭了伤害数字，检查了人物、血条和地面预警。该场景使用单独构造的敌群，普通游玩时同时出现的怪物数量由地形、刷新和波次决定。
 
 上一版三次压力测试均超过每秒 30 帧。常规步行未能稳定达到每秒 60 帧。启动时间以本机 HTTP 服务从发起页面导航到出现技能栏为准，不包含互联网下载时间。帧率会随硬件、屏幕尺寸、浏览器设置与其他负载变化。
+
+### 硬件 WebGL2 自动分流、预热与操作手感优化后的测量
+
+测试环境：Chromium 159.0.8154.6，1280 × 720，设备像素比 1，ANGLE Vulkan SwiftShader。
+
+- **人物渲染分流**：新增 `figure-gl.mjs` 硬件 WebGL2 正交 3D 渲染管线（批次合批绘制、`gl.scissor` 紧密清屏与微弱轮廓描边），在真实桌面 GPU 自动开启 WebGL2 MSAA；检测到软渲染驱动（SwiftShader / llvmpipe）时自动回退至 `portrait.mjs` CPU 光栅化（单帧中位 `1.94–2.2 ms` vs SwiftShader WebGL2 回读 `24.8 ms`），同时支持 `forceGL: true` 显式校验（本次渲染 `8,294` 实像素）。
+- **无卡顿预热与特效去模糊**：`landscape.warm()` 仅在视野边界预热最多 1 个区块/帧并把 LRU 容量提至 `96`，`backdrop.mjs` 调整为 `pad = min(200, ceil(4.2 * u))` 并在漂移超 `0.45 * pad` 时触发预热；启动时预热 `warmSpellArt()` / `warmBladeArt()`；群战主角描边由 `ctx.shadowBlur` 改为预缓存加色光环；同时修复 `build.mjs` 中 `ffmpeg 6.1.1` 使用 `pipe:1` 输出损坏 WebP RIFF 头的问题。
+- **手感与画面**：新增 `triggerManual()`（`0.18s` 输入预缓冲）与 `cancelRecovery()`（普攻命中后允许闪避/技能/晚段移动取消并支持失败回滚）、每帧主动同步手动输入、平滑滚轮缩放 `smoothZoom()`、确定性方向微震屏 `impactShake()`、HiDPI 缩放以及群怪受击挤压/弹性步态。
+
+| 版本 | 进游戏（秒） | 渡口（帧/秒） | 步行（帧/秒） | 32 敌压力场景（帧/秒） | 步行绘制 P95 / 峰值（毫秒） | 32 敌绘制中位 / P95 / 峰值（毫秒） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 优化前 `9005ffe` | 2.98 | 60.0 | 56.4 | 51.1 | 9.5 / 79.3 | 5.7 / 12.5 / 145.7 |
+| 优化后第 1 次 | 1.64 | 60.0 | 57.0 | 53.4 | 6.9 / 39.1 | 4.3 / 7.5 / 97.4 |
+| 优化后第 2 次 | 1.72 | 60.0 | 57.3 | 53.7 | — | — |
+
+回归验证：`npm run test:shanhe --prefix xiuxian` **359/359** 通过（含新增 `tests/responsiveness.test.mjs`），`npm test --prefix xiuxian` **45/45** 通过；分流与预热调优后复测 `figure.py`、`movement.py`、`pan.py`、`client.py`（5/5）、`feedback.py`、`pages.py` 与两次 `performance.py` 全部通过（`ambient.py`、`scene.py` 10/10、`effects.py` 在前一轮全链路批次通过）。

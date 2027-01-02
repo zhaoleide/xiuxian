@@ -11,6 +11,39 @@ import {labels} from './labels.mjs'
 import {parapets} from './fort.mjs'
 import {pixelCache} from './cells.mjs'
 import {backdrop,shadows} from './backdrop.mjs'
+import {halo,warmSpellArt} from './spell-light.mjs'
+import {warmBladeArt} from './sword-light.mjs'
+
+// Pure deterministic camera kick on heavy strikes (weight>=2) and hero damage.
+// Strictly zero when no impact is active so static and walking frames stay exact.
+function impactShake(g){
+  if(!g.effects?.length)return [0,0]
+  let sx=0,sy=0
+  for(let i=0;i<g.effects.length;i++){
+    const f=g.effects[i]
+    if(f.kind==='hit'&&f.weight>=2){
+      const age=g.time-f.start
+      if(age>0&&age<.145){
+        const k=age/.145
+        const amp=(f.crit?.075:.045)*(1-k)*(1-k)*Math.sin(k*Math.PI*2.5)
+        const d=f.dir??0
+        sx+=Math.cos(d)*amp
+        sy+=Math.sin(d)*amp
+      }
+    }else if(f.kind==='hurt'){
+      const age=g.time-f.start
+      if(age>0&&age<.16){
+        const k=age/.16
+        const amp=.065*(1-k)*(1-k)*Math.sin(k*Math.PI*3)
+        sx+=amp*Math.cos(f.start*17)
+        sy+=amp*Math.sin(f.start*23)
+      }
+    }
+  }
+  const len=Math.hypot(sx,sy)
+  if(len>.085){const s=.085/len;sx*=s;sy*=s}
+  return [sx,sy]
+}
 
 let clearance
 // Reuse a small scratch surface. Applying the feathered mask to the prop
@@ -86,17 +119,32 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
   const ctx=canvas.getContext('2d',{alpha:false})
   const art=await loadArt(v=>progress(v*.6))
   const characters=await loadCharacters(v=>progress(.6+.4*v),initial)
+  warmSpellArt()
+  warmBladeArt()
   const ground=backdrop(landscape(art),art,parapets,trees)
   const motion=createMotion()
-  let cam,zoom=1,positions=new Map()
+  let cam,zoom=1,targetZoom=1,lastDrawMs=0,positions=new Map()
   function draw(game,fraction=1){
+    const nowMs=typeof performance!=='undefined'?performance.now():Date.now()
+    const dtDraw=lastDrawMs?Math.min(.1,Math.max(0,(nowMs-lastDrawMs)/1000)):0
+    lastDrawMs=nowMs
+    if(Math.abs(targetZoom-zoom)>.0005){
+      zoom+=(targetZoom-zoom)*(dtDraw?1-Math.exp(-dtDraw*14):.35)
+    }else zoom=targetZoom
+
     const view=motion.sample(game,fraction)
     positions=view.positions
     const g=view.scene
+    const dpr=canvas.clientWidth?Math.min(window.devicePixelRatio||1,1.75):1
     const w=canvas.clientWidth||canvas.width,h=canvas.clientHeight||canvas.height
-    if(w!==canvas.width)canvas.width=w
-    if(h!==canvas.height)canvas.height=h
+    const bw=Math.round(w*dpr),bh=Math.round(h*dpr)
+    if(bw!==canvas.width)canvas.width=bw
+    if(bh!==canvas.height)canvas.height=bh
+    ctx.setTransform(dpr,0,0,dpr,0,0)
+
     const c=cam=camera(g.map,view.focus,w,h,zoom)
+    const [shx,shy]=impactShake(g)
+    if(shx||shy){c.ox-=shx*c.u;c.oy-=shy*c.u*.62}
     const hero=project(c,g.hero)
     const scenery=ground(ctx,c,g.p)
     waterSurface(ctx,c,g)
@@ -127,12 +175,14 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     let playerFrame
     function drawActor({p,x,y,frame}){
       if(p===g.hero){playerFrame=frame;covered=false}
-      if(!crowded||p!==g.hero)return actor(ctx,c,p,x,y,characters,g,frame)
-      ctx.save()
-      ctx.shadowColor='#7effe7'
-      ctx.shadowBlur=c.u*.12
-      actor(ctx,c,p,x,y,characters,g,frame)
-      ctx.restore()
+      if(crowded&&p===g.hero){
+        ctx.save()
+        ctx.globalCompositeOperation='lighter'
+        halo(ctx,x,y-c.u*.92,c.u*1.15,'#46ffdc',.86,.34)
+        halo(ctx,x,y-c.u*.88,c.u*.58,'#bbfff5',.92,.22)
+        ctx.restore()
+      }
+      return actor(ctx,c,p,x,y,characters,g,frame)
     }
     for(const s of scenery){
       while(index<actors.length&&actors[index].depth<s.depth)drawActor(actors[index++])
@@ -150,8 +200,11 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     })
     drift(ctx,c,g)
     labels(ctx,c,g,crowded)
+    ctx.setTransform(1,0,0,1,0,0)
     return c
   }
-  return {draw,track:motion.track,ensure:characters.ensure,get cam(){return cam},setZoom(n){zoom=Math.max(.65,Math.min(1.5,n))},
+  return {draw,track:motion.track,ensure:characters.ensure,get cam(){return cam},
+    setZoom(n){zoom=targetZoom=Math.max(.65,Math.min(1.5,n))},
+    smoothZoom(n){targetZoom=Math.max(.65,Math.min(1.5,n))},
     screen:p=>project(cam,positions.get(p)??p),pick:p=>unproject(cam,p)}
 }

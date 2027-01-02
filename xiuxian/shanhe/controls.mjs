@@ -1,4 +1,4 @@
-import {manual,slots,nearestInteraction,pointsOfInterest} from './game.mjs'
+import {manual,triggerManual,slots,nearestInteraction,pointsOfInterest} from './game.mjs'
 import {dist} from './path.mjs'
 import {unlock} from '../src/audio.mjs'
 import {skill} from './skills.mjs'
@@ -31,7 +31,7 @@ export function controls(c,ui){
   function reset(){
     keys.clear()
     if(!c.game)return
-    c.game.input={dx:0,dy:0,attack:false}
+    c.game.input={dx:0,dy:0,attack:false,buffer:null}
   }
   const nearest=(list,radius,offset)=>{
     let best,minimum=radius
@@ -54,7 +54,8 @@ export function controls(c,ui){
   function play(id,p){
     if(!id){ui.show('book');return}
     const g=c.game
-    if(!manual(g,id,p)&&!(g.hero.busyUntil>g.time)){
+    const status=id==='drink'?(manual(g,id,p)?'used':'failed'):triggerManual(g,id,p)
+    if(status==='failed'&&!(g.hero.busyUntil>g.time)){
       if(id==='drink')g.say(!g.p.potions?'伤药用尽':'气血已满或伤药尚未冷却')
       else if((id==='s1'||id==='s8')&&!g.hero.marks.length||id==='t2'&&!g.enemies.some(e=>e.shock))g.say(resourceHint(g))
       else if(id!=='basic')g.say('检查目标、距离和冷却')
@@ -62,7 +63,11 @@ export function controls(c,ui){
   }
   c.play=id=>play(id,point())
   c.reset=reset
-  c.zoom=n=>{zoom=n?Math.max(.65,Math.min(1.5,zoom+n)):1;c.render.setZoom(zoom)}
+  c.zoom=n=>{
+    zoom=n?Math.max(.65,Math.min(1.5,zoom+n)):1
+    if(c.render.smoothZoom)c.render.smoothZoom(zoom)
+    else c.render.setZoom(zoom)
+  }
   window.addEventListener('keydown',e=>{
     if(!active()||e.metaKey||e.altKey||e.ctrlKey)return
     unlock()
@@ -90,7 +95,7 @@ export function controls(c,ui){
       ui.stop()
       g.target=g.walk=null
       keys.add(key);sync()
-      if(key==='KeyJ')manual(g,'basic',g.input.aim)
+      if(key==='KeyJ')triggerManual(g,'basic',g.input.aim)
       c.display(g,true)
     }else if(key==='Space'){
       const {dx,dy}=g.input

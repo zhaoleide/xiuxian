@@ -1,8 +1,8 @@
 import {newProfile,updateStats,dropSword} from './profile.mjs'
 import {startAuto,stopAuto,tickAuto} from './auto.mjs'
 import {tickMonsters} from './monsters.mjs'
-import {tickSpells,basic,cast,dodge} from './spells.mjs'
-import {switchSchool} from './skills.mjs'
+import {tickSpells,basic,cast,dodge,remaining} from './spells.mjs'
+import {switchSchool,skill} from './skills.mjs'
 import {nearest,offset} from './spell-state.mjs'
 import {dist} from './path.mjs'
 import {walkTo,tickWalk,wireMovement,manualStep,speed} from './navigation.mjs'
@@ -12,11 +12,11 @@ import {give} from './rewards.mjs'
 import {advanceSecret} from './secrets.mjs'
 import {tickTrial} from './trials.mjs'
 import {tickVillages} from './activities.mjs'
-import {tickPractice,tickAdventure,endPractice} from './stories.mjs'
+import {tickPractice,tickAdventure,endPractice,objective,slots} from './stories.mjs'
 import {regionOf,enter,retreat,fall,revive} from './travel.mjs'
 export {travel,travelHome,startSecret,startTrial,teleport,fighting} from './travel.mjs'
 export {interact,nearestInteraction,pointsOfInterest} from './activities.mjs'
-export {objective,slots,endPractice} from './stories.mjs'
+export {objective,slots,endPractice}
 
 // A requested camp walk runs online until arrival hands control to combat.
 export const onlineMode=g=>g.auto.active||!!g.walk?.hunt
@@ -43,6 +43,7 @@ export function createGame(p=newProfile(),random=Math.random){
   g.give=(item,protect)=>give(g,item,protect)
   g.drop=source=>dropSword(g,source)
   g.stop=reason=>{
+    if(g.input)g.input.buffer=null
     if(g.walk?.hunt){
       g.walk=null
       g.hero.moving=false
@@ -69,6 +70,7 @@ export function changeSchool(g,school){
   if(!switchSchool(g,school))return false
   g.refresh()
   g.walk=g.target=null
+  if(g.input)g.input.buffer=null
   g.say('转修'+(school==='sword'?'剑道':'雷法')+' · 已恢复配招','rare')
   g.save()
   return true
@@ -94,7 +96,7 @@ export function toggleAuto(g){
   if(g.lesson||g.event||g.mode==='trial'||g.hero.hp<=0||g.p.overflow.length)return false
   if(g.practice)endPractice(g)
   g.walk=g.target=null
-  g.input={dx:0,dy:0,attack:false}
+  g.input={dx:0,dy:0,attack:false,buffer:null}
   if(g.secret?.resting){
     if(g.secret.failed){
       g.secret.difficulty=g.p.config.difficulty
@@ -119,6 +121,37 @@ function use(g,action,point){
   if(result)g.sound(action==='basic'?'swing':action==='dodge'?'dodge':action[0]==='t'?'thunder':'qiSlash')
   return result
 }
+// Allow manual dodging, skill weaving, or late WASD steps during post-hit
+// recovery without ever cutting off an active windup or pending spell hit.
+export function cancelRecovery(g,nextAction){
+  const h=g.hero
+  if(h.hp<=0||h.freezeUntil>g.time||!(h.busyUntil>g.time))return false
+  if(h.actionId==='basic'&&g.time>=h.actionStart+.205){
+    if(nextAction==='dodge'){
+      if(remaining(g,'dodge')||h.rootUntil>g.time)return false
+      h.busyUntil=g.time
+      return true
+    }
+    if(nextAction==='move'){
+      if(g.time>=h.actionStart+.28){h.busyUntil=g.time;return true}
+      return false
+    }
+    if(nextAction&&nextAction!=='basic'&&nextAction!=='drink'){
+      const s=skill(nextAction)
+      if(!s||s.school!==g.p.school||s.level>g.p.level||!slots(g).includes(nextAction)||remaining(g,nextAction))return false
+      h.busyUntil=g.time
+      return true
+    }
+    return false
+  }
+  if(nextAction==='dodge'&&h.actionId&&h.actionId!=='basic'&&h.actionId!=='dodge'&&
+      !h.pendingSpells?.length&&g.time>=h.actionEnd-.14){
+    if(remaining(g,'dodge')||h.rootUntil>g.time)return false
+    h.busyUntil=g.time
+    return true
+  }
+  return false
+}
 export function manual(g,action,point){
   g.stop('手动接管')
   if(g.hero.hp<=0)return false
@@ -132,8 +165,46 @@ export function manual(g,action,point){
   if(action==='dodge')g.target=null
   return use(g,action,point)
 }
+export function triggerManual(g,action,point){
+  if(action==='walk'||action==='attack'||action==='drink'){
+    return manual(g,action,point)?'used':'failed'
+  }
+  const h=g.hero,prevBusy=h.busyUntil
+  const cancelled=cancelRecovery(g,action)
+  if(cancelled||!(h.busyUntil>g.time)){
+    if(manual(g,action,point)){
+      if(g.input)g.input.buffer=null
+      return 'used'
+    }
+    if(cancelled)h.busyUntil=prevBusy
+    return 'failed'
+  }
+  if(h.hp>0&&h.busyUntil>g.time&&h.busyUntil-g.time<=.24&&!(h.freezeUntil>g.time)){
+    g.stop('手动接管')
+    g.walk=null
+    g.input.buffer={action,point:point?{x:point.x,y:point.y}:undefined,until:g.time+.18}
+    return 'buffered'
+  }
+  return 'failed'
+}
 function control(g,dt){
   const {hero:h,input,target:e}=g
+  if(input.buffer){
+    const buf=input.buffer
+    if(buf.until<g.time||h.hp<=0)input.buffer=null
+    else{
+      const prevBusy=h.busyUntil
+      const cancelled=cancelRecovery(g,buf.action)
+      if(cancelled||!(h.busyUntil>g.time)){
+        if(buf.action==='dodge')g.target=null
+        const fired=use(g,buf.action,buf.point)
+        input.buffer=null
+        if(fired)return
+        if(cancelled)h.busyUntil=prevBusy
+      }
+    }
+  }
+  if((input.dx||input.dy)&&!input.attack&&h.busyUntil>g.time)cancelRecovery(g,'move')
   if(h.busyUntil>g.time||h.freezeUntil>g.time)return
   if(input.dx||input.dy){
     g.walk=g.target=null
