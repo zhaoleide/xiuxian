@@ -1,6 +1,6 @@
 import {project,TY} from './scenery.mjs'
 import {clamp,dist} from './path.mjs'
-import {tau,sat,out,jade,gold,violet,blue,impact,shards,crescent,ribbon,shockwave,seal,halo,inkSlash} from './spell-light.mjs'
+import {tau,sat,out,jade,gold,violet,blue,impact,shards,crescent,ribbon,shockwave,seal,halo,inkSlash,crater,billow} from './spell-light.mjs'
 import {swordGround,swordCharge,swordEffect,swordMarks,swordShield,twinFlight} from './sword-light.mjs'
 import {arc,stormGround,stormCharge,stormEffect,stormShield,dragonFlight} from './thunder-light.mjs'
 import {shoals} from './tide.mjs'
@@ -147,9 +147,21 @@ export function onGround(c,cam,g){
     const p=project(cam,g.trial.spring)
     glyph(c,p.x,p.y,u*1.9,t,'#82ffbe')
   }
-  for(const f of g.effects)if((f.kind==='field'||f.kind==='banner')&&t>=f.start){
-    const draw=f.school==='sword'?swordGround:stormGround
-    draw(c,cam,f,t-f.start)
+  for(const f of g.effects){
+    const age=t-f.start
+    if(age<0||age>=f.duration)continue
+    if((f.kind==='field'||f.kind==='banner')){
+      const draw=f.school==='sword'?swordGround:stormGround
+      draw(c,cam,f,age)
+    }else if(f.kind==='scar'){
+      const p=project(cam,f),a=sat((1-age/f.duration)*1.6)*.58
+      if(f.school==='thunder'){
+        crater(c,p.x,p.y,f.radius*u,violet,a,f.dir||0,TY)
+      }else{
+        inkSlash(c,p.x,p.y,f.radius*u,f.dir||0,.8,jade,a*.85,TY,1)
+        inkSlash(c,p.x,p.y,f.radius*u*.72,(f.dir||0)+1.1,.6,jade,a*.65,TY,-1)
+      }
+    }
   }
   for(const f of g.hazards)if(f.until>t)warning(c,cam,g,f)
   c.restore()
@@ -208,7 +220,32 @@ function feedback(c,cam,f,age,compact){
   switch(f.kind){
     case 'hit':return contact(c,x,y,u,f,age,seed,compact)
     case 'hurt':return impact(c,x,y-.83*u,u,age/.24,ember,seed,false,compact)
-    case 'death':return shards(c,x,y-.69*u,u*1.46,t,gold,compact?6:15,seed,-Math.PI/2,4.73,.67)
+    case 'death':{
+      const dir=f.impact?.dir??(f.dir||0)
+      if(f.school==='thunder'){
+        if(t<.55){
+          shockwave(c,x,y-.35*u,u*(.35+1.15*out(t*1.6)),violet,sat((1-t/.55)*1.4)*.8,TY,dir)
+          const n=compact?2:3
+          for(let i=0;i<n;i++){
+            const ang=dir+i*tau/n+t*4.2,r=u*(.55+.9*t)
+            arc(c,x,y-.65*u,x+Math.cos(ang)*r,y-.65*u+Math.sin(ang)*r*.65,u*.05*(1-t),seed+i*7,i%2?blue:violet,0,1,compact)
+          }
+        }
+        shards(c,x,y-.62*u,u*1.75,t,gold,compact?6:14,seed,dir,3.9,.55)
+      }else{
+        if(t<.42){
+          inkSlash(c,x,y-.62*u,u*(f.boss?1.75:1.15),dir,1.1,jade,sat((1-t/.42)*1.5)*.9,TY,1)
+        }
+        shards(c,x,y-.62*u,u*1.68,t,jade,compact?5:12,seed,dir,2.9,.58)
+        shards(c,x,y-.62*u,u*1.2,t,gold,compact?3:6,seed+11,-Math.PI/2,4.4,.62)
+      }
+      if(t>.52){
+        const reach=u*(f.boss?.65:1.55+.52*(f.impact?.weight??0)+(f.impact?.crit?.68:0))
+        const gx=x+reach*Math.cos(dir),gy=y+reach*(.26+.62*Math.sin(dir))
+        billow(c,gx,gy,u*.65,sat((t-.52)/.48),f.school==='thunder'?violet:jade,seed+3,compact?4:7)
+      }
+      return
+    }
     case 'spark':return shards(c,x,y-.83*u,u*f.radius*1.91,t,f.id==='s3'?gold:blue,compact?4:9,seed)
     case 'ring': // The trial ward has no player school.
       shockwave(c,x,y,f.radius*u*(.72+.3*t),jade,sat((1-t)*1.4)*.8,TY,t)
@@ -242,6 +279,72 @@ function feedback(c,cam,f,age,compact){
   }
 }
 
+const orbColors={xp:'#b7ff9e',essence:'#7df7e8',mat:'#ffd074'}
+const beamColors=['#e3dcd0','#a5eb97','#7fd4ff','#d89aff','#ffb554','#ffe678']
+function drawLootOrb(c,cam,hero,f,age){
+  const u=cam.u,t=sat(age/f.duration)
+  const p=project(cam,f),hp=project(cam,hero)
+  const ang=f.seed||0,rad=(.6+Math.abs(Math.sin(ang*3))*.9)*u
+  const lx=p.x+Math.cos(ang)*rad,ly=p.y+Math.sin(ang)*rad*TY
+  const tx=hp.x,ty=hp.y-.85*u
+  const col=orbColors[f.orb]||orbColors.xp
+  let ox,oy,px,py
+  if(t<.4){
+    const k=t/.4,kp=Math.max(0,k-.08)
+    ox=p.x+(lx-p.x)*k;oy=p.y-.5*u+(ly-(p.y-.5*u))*k-Math.sin(Math.PI*k)*.65*u
+    px=p.x+(lx-p.x)*kp;py=p.y-.5*u+(ly-(p.y-.5*u))*kp-Math.sin(Math.PI*kp)*.65*u
+  }else{
+    const k=(t-.4)/.6,e=k*k,ep=Math.max(0,k-.12)**2
+    const cx=(lx+tx)*.5+Math.sin(ang*2)*u*.85,cy=Math.min(ly,ty)-u*1.1
+    const qx=q=>(1-q)*(1-q)*lx+2*(1-q)*q*cx+q*q*tx
+    const qy=q=>(1-q)*(1-q)*ly+2*(1-q)*q*cy+q*q*ty
+    ox=qx(e);oy=qy(e);px=qx(ep);py=qy(ep)
+  }
+  c.save()
+  c.globalCompositeOperation='lighter'
+  const a=t>.88?sat((1-t)/.12):1
+  c.globalAlpha*=a*.78
+  c.strokeStyle=col;c.lineWidth=Math.max(1.5,u*.09);c.lineCap='round'
+  c.beginPath();c.moveTo(px,py);c.lineTo(ox,oy);c.stroke()
+  halo(c,ox,oy,u*.28,col,1,a*.95)
+  c.fillStyle='#ffffff';c.globalAlpha=a
+  c.beginPath();c.arc(ox,oy,Math.max(1.8,u*.065),0,tau);c.fill()
+  c.restore()
+}
+function drawLootBeam(c,cam,f,age){
+  const u=cam.u,t=sat(age/f.duration)
+  const p=project(cam,f),col=beamColors[f.tier]||beamColors[2]
+  const fade=age>f.duration-.45?sat((f.duration-age)/.45):sat(age/.12)
+  const h=u*(f.tier>=4?7.2:5.2),bw=u*(f.tier>=4?.82:.58)
+  c.save()
+  c.globalAlpha*=fade
+  if(t<.35){
+    shockwave(c,p.x,p.y,u*(.35+2.1*out(t/.35)),{edge:col,mid:col,light:'#ffffff'},sat(1-t/.35)*.85,TY,0)
+  }
+  c.globalCompositeOperation='lighter'
+  const grad=c.createLinearGradient(p.x,p.y,p.x,p.y-h)
+  grad.addColorStop(0,col+'cc');grad.addColorStop(.32,col+'66');grad.addColorStop(1,col+'00')
+  c.fillStyle=grad
+  c.fillRect(p.x-bw*.5,p.y-h,bw,h)
+  const core=c.createLinearGradient(p.x,p.y,p.x,p.y-h*.88)
+  core.addColorStop(0,'#ffffffea');core.addColorStop(.5,col+'bb');core.addColorStop(1,'#ffffff00')
+  c.fillStyle=core
+  c.fillRect(p.x-bw*.15,p.y-h*.88,bw*.3,h*.88)
+  // Levitating spinning sword-diamond glint
+  const ly=p.y-u*(1.25+.18*Math.sin(age*4.8))
+  c.save()
+  c.translate(p.x,ly);c.rotate(Math.sin(age*3.2)*.18)
+  c.fillStyle='#ffffff';c.strokeStyle=col;c.lineWidth=2
+  c.beginPath();c.moveTo(0,-u*.34);c.lineTo(u*.14,0);c.lineTo(0,u*.34);c.lineTo(-u*.14,0);c.closePath()
+  c.fill();c.stroke()
+  c.restore()
+  for(let j=0;j<6;j++){
+    const ph=(age*.7+j*.17)%1
+    halo(c,p.x+Math.sin(j*3.1+age*3)*bw*.42,p.y-ph*h*.82,u*.09,j%2?'#ffffff':col,1.4,sat((1-ph)*1.4)*.9)
+  }
+  c.restore()
+}
+
 export function inAir(c,cam,g,revealHero){
   const {hero:h,time}=g,u=cam.u
   const sword=g.p.school==='sword'
@@ -253,13 +356,16 @@ export function inAir(c,cam,g,revealHero){
     const charge=sword?swordCharge:stormCharge
     charge(c,u,x,y,cast,sat((time-h.actionStart)/(cast.until-h.actionStart)))
   }
-  const dragon=[],twins=[],sparks=[],rings=[]
+  const dragon=[],twins=[],sparks=[],rings=[],orbs=[],beams=[]
   const hitSlots=new Map()
   const compact=g.effects.length>18
   for(const f of g.effects){
     const age=time-f.start
     if(age<0||age>=f.duration)continue
-    if(f.kind==='dragon')dragon.push(f)
+    if(f.kind==='scar')continue
+    else if(f.kind==='lootOrb')orbs.push(f)
+    else if(f.kind==='lootBeam')beams.push(f)
+    else if(f.kind==='dragon')dragon.push(f)
     else if(f.id==='s6'&&f.kind==='line')twins.push(f)
     else if(f.kind==='bolt')stormEffect(c,cam,f,age,compact)
     else if(f.kind==='hit'){
@@ -285,6 +391,8 @@ export function inAir(c,cam,g,revealHero){
   if(twins.length)twinFlight(c,cam,twins,time)
   if(dragon.length)dragonFlight(c,cam,dragon,time)
   for(const f of sparks)feedback(c,cam,f,time-f.start,compact)
+  for(const f of beams)drawLootBeam(c,cam,f,time-f.start)
+  for(const f of orbs)drawLootOrb(c,cam,h,f,time-f.start)
   if(cast||g.effects.some(f=>f.school||f.kind==='bolt'))revealHero?.()
   swordMarks(c,cam,h,time)
   if(h.shield>0){

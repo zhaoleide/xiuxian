@@ -15,7 +15,7 @@ export function creatureRow(a,time){
   const since=a.actionStart??a.windup?.start??time
   const until=a.actionEnd||a.windup?.until||a.castingUntil
   const k=Math.max(0,Math.min(.999,(time-since)/(until-since||1)))
-  if(a.flash>time+.048||a.stunUntil>time||a.action==='Stunned'&&until>time)return 19
+  if(a.hurtUntil>time||a.flash>time+.048||a.stunUntil>time||a.action==='Stunned'&&until>time)return 19
   if(a.windup||until>time){
     if(a.windup||a.action==='Windup'||a.castingUntil>time)return 13+Math.min(2,Math.floor(k*4))
     if(a.action!=='Charge')return k<.22?16:k<.72?17:18

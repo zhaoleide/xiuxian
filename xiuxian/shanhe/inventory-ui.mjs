@@ -1,6 +1,6 @@
 import {setSlot,skill} from './skills.mjs'
 import {changeSchool,fighting} from './game.mjs'
-import {advanceRealm,destroySword,takeOverflow} from './profile.mjs'
+import {advanceRealm,destroySword,destroyBelow,swordScore,takeOverflow} from './profile.mjs'
 import {clearSpells} from './spells.mjs'
 import {confirm,message} from './panel.mjs'
 import {weapon} from './format.mjs'
@@ -58,8 +58,27 @@ export function configuration(g,u,data,refresh){
   }else if(data.action==='recover'){
     const n=takeOverflow(p)
     save(n?'收回 '+n+' 柄佩剑':'行囊已满，请腾出空位。')
+  }else if(data.action==='sortBag'){
+    const eqId=p.equipment.sword?.id
+    p.inventory.sort((a,b)=>((b.id===eqId)-(a.id===eqId))||(swordScore(b)-swordScore(a)))
+    u.page=0;u.item=0;save('已按品阶战力排序。')
+  }else if(data.action==='bulkSalvage'){
+    const maxTier=p.config.salvage?(p.config.salvageTier??1):1
+    const names=['凡品','凡·灵','凡~玄','凡~地']
+    confirm('批量分解低品','<p>将分解所有未上锁、未佩戴且非任务保护的「'+names[maxTier]+'」佩剑。分解后无法恢复。</p>','confirmBulkSalvage','bag')
+  }else if(data.action==='confirmBulkSalvage'){
+    const maxTier=p.config.salvage?(p.config.salvageTier??1):1
+    const {count,materials}=destroyBelow(p,maxTier)
+    u.page=0;u.item=null
+    save(count?'已分解 '+count+' 柄，获得 '+materials+' 份锻材。':'没有可分解的低品佩剑。')
   }else if(data.avoid!=null){
     p.config.avoidBoss=!p.config.avoidBoss;save()
+  }else if(data.salvageMode!=null){
+    const mode=Number(data.salvageMode)
+    if(mode<0){p.config.salvage=false;delete p.config.salvageTier}
+    else if(mode===1){p.config.salvage=true;delete p.config.salvageTier}
+    else{p.config.salvage=true;p.config.salvageTier=mode}
+    save()
   }else if(data.salvage!=null){
     p.config.salvage=!!Number(data.salvage);save()
   }else for(const key of ['threshold','radius','difficulty'])if(data[key]!=null){

@@ -237,6 +237,16 @@ function tick(g,dt){
   }
   tickSpells(g,dt)
   playContact(g)
+  if(g.sfxQueue?.length){
+    let i=0
+    while(i<g.sfxQueue.length){
+      const s=g.sfxQueue[i]
+      if(s.time<=g.time){
+        g.fxSound?.(s.kind,s.pan)
+        g.sfxQueue.splice(i,1)
+      }else i++
+    }
+  }
   // 群攻的全部掉落入账后才停挂，避免漏记同一招的后续击杀。
   if(g.auto?.active&&g.p.overflow.length)g.stop('行囊已满 · 战利品已暂存')
   else if(g.auto?.active)tickAuto(g,dt)

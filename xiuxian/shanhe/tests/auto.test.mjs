@@ -86,8 +86,11 @@ test('满配群战默认优先控场，明确调序后尊重同类招式顺序',
     if(custom)g.p.builds.sword.priority=[2,1,5,3,4,0]
     for(const y of [-1,0,1])enemy(g,2,y)
     startAuto(g)
-    run(g,.35)
-    assert.equal(hits(g,custom?'s2':'s5').length,3)
+    run(g,.42)
+    const list=hits(g,custom?'s2':'s5')
+    assert.equal(list.length,6)
+    assert.equal(new Set(list.slice(0,3).map(h=>h.x+','+h.y)).size,3)
+    assert.equal(new Set(list.slice(3,6).map(h=>h.x+','+h.y)).size,3)
   }
 })
 

@@ -53,7 +53,7 @@ function arrival(id,wave,i,random){
 function batch(g){
   const s=g.secret,{id}=g.map
   const pool=localKinds(g.region)
-  const size=Math.min(s.left,s.wave<4?6:10,40-g.enemies.length)
+  const size=Math.min(s.left,s.wave<4?6:12,40-g.enemies.length)
   for(let j=0;j<size;j++){
     const i=s.sent
     const guardian=s.wave===10&&i===0
@@ -140,7 +140,8 @@ export function advanceSecret(g,dt){
     }else nextWave(g,s.wave+1)
     return
   }
-  if(s.left&&(!g.enemies.length||g.time>=s.batchAt))batch(g)
+  const low=g.enemies.length<=2&&g.time>=s.batchAt-[1.35,1.05,.8][s.difficulty]
+  if(s.left&&(!g.enemies.length||low||g.time>=s.batchAt))batch(g)
   if(!s.left&&!g.enemies.length)complete(g)
   else environment(g)
 }

@@ -38,13 +38,20 @@ export function prepareSword(g,s,point,dir) {
       }
     }
     case 's2':
-      return () => {
-        effect(g,id,'ring',h,.34,range,null,{dir})
+      return start => {
+        const origin = position(h)
+        effect(g,id,'ring',origin,.34,range,null,{dir})
         let hits = 0
-        for (const e of sector(g,h,dir,range,Math.PI,true)) {
-          if (g.hit(e,26,id)>0) hits++
+        for (const e of sector(g,origin,dir,range,Math.PI,true)) {
+          if (g.hit(e,14,id)>0) hits++
         }
-        if (hits>=3) mark(g,id,clip(g,h,offset(h,dir,-1.2),true))
+        if (hits>=3) mark(g,id,clip(g,origin,offset(origin,dir,-1.2),true))
+        at(g,start+.095,()=>{
+          effect(g,id,'ring',origin,.24,range*.92,null,{dir:dir+Math.PI*.5})
+          for (const e of sector(g,origin,dir,range,Math.PI,true)) {
+            g.hit(e,14,id)
+          }
+        })
       }
     case 's4':
     case 's7': {
@@ -74,16 +81,22 @@ export function prepareSword(g,s,point,dir) {
       }
     }
     case 's5':
-      return () => {
-        const halfAngle = 1.1
-        effect(g,id,'fan',h,.4,range,offset(h,dir,range),{halfAngle})
-        const center = offset(h,dir,1)
-        for (const e of sector(g,h,dir,range,halfAngle,true)) {
-          g.hit(e,23,id)
+      return start => {
+        const halfAngle = 1.1, origin = position(h)
+        effect(g,id,'fan',origin,.4,range,offset(origin,dir,range),{halfAngle})
+        const center = offset(origin,dir,1)
+        for (const e of sector(g,origin,dir,range,halfAngle,true)) {
+          g.hit(e,10,id)
           if (e.hp<=0 || e.elite || e.boss) continue
           const end = offset(e,angle(e,center),distance(e,center)*.68)
           moveTo(g,e,clip(g,e,end,true))
         }
+        at(g,start+.11,()=>{
+          effect(g,id,'fan',origin,.26,range*.9,offset(origin,dir,range*.9),{halfAngle})
+          for (const e of sector(g,origin,dir,range,halfAngle,true)) {
+            g.hit(e,15,id)
+          }
+        })
       }
     case 's6':
       if (!g.visible(h,point) || ![-1,1].some(side=>g.visible(h,twinPoint(h,dir,range,side,1)))) return
@@ -107,31 +120,46 @@ export function prepareSword(g,s,point,dir) {
       if (h.rootUntil>g.time) return
       const end = clip(g,h,offset(h,dir,range),true)
       if (distance(h,end)<.2) return
-      return () => {
+      return start => {
         const from = position(h)
         if (h.rootUntil>g.time) return false
         const stop = clip(g,h,end,true)
         if (canLand && !canLand(stop,along(g,from,stop,1))) return false
         if (!moveTo(g,h,stop)) return false
-        effect(g,id,'dash',from,.35,1,h)
-        for (const e of along(g,from,h,1)) {
-          if (grounded(g,from,e)) g.hit(e,36,id,angle(from,h))
+        const endAt = position(h), slashDir = angle(from,endAt)
+        effect(g,id,'dash',from,.35,1,endAt)
+        for (const e of along(g,from,endAt,1)) {
+          if (grounded(g,from,e)) g.hit(e,22,id,slashDir)
         }
-        mark(g,id,h)
+        mark(g,id,endAt)
+        at(g,start+.14,()=>{
+          effect(g,id,'line',from,.28,.9,endAt)
+          for (const e of along(g,from,endAt,1.15)) {
+            if (grounded(g,from,e)) g.hit(e,18,id,slashDir)
+          }
+        })
       }
     }
     case 's11':
       if (!g.visible(h,point)) return
-      return () => {
-        const halfAngle = .88
-        effect(g,id,'fan',h,.64,range,offset(h,dir,range),{halfAngle})
-        let hit = false
-        for (const e of sector(g,h,dir,range,halfAngle)) {
-          if (g.hit(e,56,id)>0) hit = true
+      return start => {
+        const halfAngle = .88, origin = position(h)
+        effect(g,id,'fan',origin,.72,range,offset(origin,dir,range),{halfAngle})
+        let marked = false
+        const volley = base => {
+          let hit = false
+          for (const e of sector(g,origin,dir,range,halfAngle)) {
+            if (g.hit(e,base,id)>0) hit = true
+          }
+          if (hit && !marked) {
+            marked = true
+            for (const side of [-1,1]) mark(g,id,clip(g,origin,offset(origin,dir+side*halfAngle,range)))
+          }
         }
-        if (hit) {
-          for (const side of [-1,1]) mark(g,id,clip(g,h,offset(h,dir+side*halfAngle,range)))
-        }
+        volley(12)
+        at(g,start+.09,()=>volley(13))
+        at(g,start+.18,()=>volley(15))
+        at(g,start+.28,()=>volley(22))
       }
   }
 }

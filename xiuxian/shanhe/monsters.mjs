@@ -20,6 +20,15 @@ function protectedByAlly(g,e) {
 export function enemyHit(g,e,amount,source) {
   if (e.hp<=0 || amount<=0 || e.returning || g.safe(g.hero)) return 0
   e.aggro = true
+  if (e.camp && g.enemies) {
+    for (const a of g.enemies) {
+      if (a===e || a.camp!==e.camp || a.hp<=0 || a.boss || a.aggro || a.returning) continue
+      if (distance(a,e)<=4.8 && g.visible(a,e)) {
+        a.aggro = true
+        a.nextAttack = g.time+.35+(g.rng?g.rng()*.4:.2)
+      }
+    }
+  }
   if (e.windup?.kind==='burrow') return 0
   if (!(e.armorBreakUntil>g.time)) {
     if (e.windup?.kind==='shell') amount *= .3
@@ -151,7 +160,8 @@ function takeTurn(g,e,dt) {
     }
     return
   }
-  const step = e.speed*dt*(e.slowUntil>g.time ? .5 : 1)
+  const step = e.speed*dt*(e.slowUntil>g.time ? .5 : 1)*
+    (e.staggerUntil>g.time && !e.windup && !e.boss && !e.elite ? .15 : 1)
   e.dir = angle(e,g.hero)
   const d = distance(e,g.hero)
   if (e.kind==='leopard' && d<3.2 && flank(g,e,step)) return

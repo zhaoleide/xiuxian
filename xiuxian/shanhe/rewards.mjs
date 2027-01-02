@@ -4,6 +4,7 @@ import {recordKill} from './encounters.mjs'
 import {storyKill} from './stories.mjs'
 import {skills} from './skills.mjs'
 import {gradeName} from './activities.mjs'
+import {panOf} from './spell-state.mjs'
 
 const tally=(g,k,n)=>{if(g.auto?.active)g.auto[k]=(g.auto[k]||0)+n}
 export function give(g,item,protectedItem=false){
@@ -63,5 +64,25 @@ export function grant(g,e){
   const result=item&&give(g,item,e.boss)
   const label=result==='kept'||result==='overflow'?gradeName[item.tier]+'剑':null
   g.effects.push({kind:'reward',x:e.x,y:e.y,start:g.time,duration:1.1,xp,essence,label,tier:item?.tier})
+  const orbs=[]
+  if(xp>0)orbs.push('xp')
+  if(essence>0)orbs.push('essence')
+  if(e.lastInCamp)orbs.push('mat')
+  if(orbs.length){
+    let activeOrbs=0
+    for(const f of g.effects)if(f.kind==='lootOrb')activeOrbs++
+    for(let i=0;i<orbs.length&&activeOrbs<28;i++,activeOrbs++){
+      g.effects.push({kind:'lootOrb',orb:orbs[i],x:e.x,y:e.y,start:g.time,duration:1.05,
+        seed:e.x*13.7+e.y*7.3+i*2.9})
+    }
+    if(g.hero&&g.time>=(g.nextOrbSfx||0)){
+      g.nextOrbSfx=g.time+.085
+      ;(g.sfxQueue??=[]).push({time:g.time+.78,kind:'orbPickup',pan:panOf(g.hero,e)})
+    }
+  }
+  if((result==='kept'||result==='overflow')&&(item.tier||0)>=2){
+    g.effects.push({kind:'lootBeam',x:e.x,y:e.y,tier:item.tier,name:swordName(item),start:g.time,duration:2.4})
+    g.fxSound?.(item.tier>=4?'lootMythic':'lootRare',g.hero?panOf(g.hero,e):0)
+  }
   if(e.boss||e.story||e.lastInCamp)g.save()
 }

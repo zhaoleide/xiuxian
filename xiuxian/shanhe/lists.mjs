@@ -5,7 +5,7 @@ import {arts,nextRealm,realm} from '../src/growth.mjs'
 import {tierColors} from './labels.mjs'
 import {treasureName,gradeName} from './activities.mjs'
 import {options} from './secrets.mjs'
-import {inventoryLimit,needXP} from './profile.mjs'
+import {inventoryLimit,needXP,swordScore} from './profile.mjs'
 import {fighting,onlineMode} from './game.mjs'
 import {finalFloor} from '../src/trial.mjs'
 
@@ -58,7 +58,9 @@ export function bag(g,u){
   const footer=actions(choice('上页','page',page-1,false,page===0,'tiny'),'<small>'+ (page+1)+' / '+pages+'</small>',choice('下页','page',page+1,false,page>=pages-1,'tiny'))
   const equipped=selected&&selected.id===p.equipment.sword?.id
   const immune=selected&&(/^(sword|trial)-\d+$/.test(selected.id)||selected.id==='caravan-blade')
-  const operations=selected?'<h3>'+weapon(selected)+'</h3><p>'+bonus(selected,p.school)+'</p>'+actions(
+  const diff=selected&&!equipped?swordScore(selected)-swordScore(p.equipment.sword):0
+  const cmp=selected&&!equipped?(diff>0?' <span class="green">▲ 强于当前</span>':diff<0?' <span class="warn">▼ 弱于当前</span>':' <small class="muted">＝ 战力相近</small>'):''
+  const operations=selected?'<h3>'+weapon(selected)+cmp+'</h3><p>'+bonus(selected,p.school)+'</p>'+actions(
     choice(equipped?'卸下':'佩戴','equip',equipped?'none':index,false,fighting(g),'primary'),
     choice(locked?'解锁':'上锁','lock',index),
     choice('分解','destroy',index,false,immune||locked||equipped)):'<p class="muted">击败妖兽、通关试炼，或收集十份锻材找铁匠铸剑。</p>'
@@ -70,11 +72,14 @@ export function bag(g,u){
     over+'<div class="gear"><section><h3>藏剑</h3><div class="items">'+(list||'<p>尚无藏剑</p>')+'</div>'+footer+
     '</section><section><div class="boxed"><small>当前佩剑　'+weapon(p.equipment.sword)+'</small>'+operations+'</div><h3>剑穗</h3>'+charms+
     '<h3>奇遇珍藏</h3><p class="muted">'+(found||'五境奇遇，各有机缘')+'</p></section></div>',
-    button('分解设置','policy')+button('返回','close','primary'),'large')
+    button('按品阶排序','sortBag','',inv.length<2)+button('批量分解低品','bulkSalvage','',inv.length<1)+button('分解设置','policy')+button('返回','close','primary'),'large')
 }
 export function policy(g,u){
   const {p,auto:a,mode}=g,b=p.builds[p.school],cfg=p.config
   const select=(key,labels,values)=>labels.map((label,i)=>choice(label,key,values[i],cfg[key]===values[i],false,'tiny')).join('')
+  const modeVal=cfg.salvage?(cfg.salvageTier??1):-1
+  const salvageChoices=[['全收',-1],['凡品',0],['凡·灵',1],['凡~玄',2],['凡~地',3]]
+    .map(([l,v])=>choice(l,'salvageMode',v,modeVal===v,false,'tiny')).join('')
   const zone=mode==='field'?row('挂机范围','不跨区，不接任务',select('radius',['15 米','30 米','50 米'],[15,30,50]))+
     row('野外首领','避开独立领地',choice(cfg.avoidBoss?'默认绕开':'允许挑战','avoid',1,cfg.avoidBoss,false,'tiny')):
     mode==='secret'?row('下轮难度','下一轮生效',select('difficulty',options,[0,1,2])):''
@@ -84,7 +89,7 @@ export function policy(g,u){
   const stop=mode==='secret'&&a.active?button(a.stopAfterRound?'取消本轮停挂':'本轮结束即停','stopRound'):''
   panel('挂机策略',schools[p.school]+'　·　仅在线生效',zone+
     row('喝药阈值','间隔五秒，最多三瓶',select('threshold',['30%','45%','60%','75%'],[30,45,60,75]))+
-    row('拾取与分解','仅处理新掉落，保护首领与任务物品',choice('全收','salvage',0,!cfg.salvage,false,'tiny')+choice('凡、灵折为锻材','salvage',1,cfg.salvage,false,'tiny'))+
+    row('拾取与分解','仅处理新掉落，保护首领与任务物品',salvageChoices)+
     '<h3>施放顺序　<small>拖动或依次点两项交换</small></h3><div class="order">'+order+'</div>'+
     '<p class="muted">近敌优先，三只以上优先群攻。技能冷却时接普攻，血少时开盾、喝药。空格和身法保留给你手动使用。</p>'+summary,
     button('改配招','book')+stop+button(onlineMode(g)?'继续挂机':'开始挂机','goAuto','primary',mode==='trial'||g.lesson||g.event))

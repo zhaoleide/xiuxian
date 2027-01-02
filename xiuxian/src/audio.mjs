@@ -406,5 +406,28 @@ export function sound(kind,x=0){
       subBoom(145,28,.82,.48,.01)
       for(let i=0;i<3;i++)crack(6400-i*900,620,.16,.32,.07+i*.075,(i-1)*.45)
       break
+
+    // ---- Loot & multikill dopamine cues ----
+    case 'orbPickup':{
+      const notes=[1174.7,1318.5,1568,1760]
+      const f=notes[Math.floor(start*13)%notes.length]
+      pulse(f,f*1.04,.13,.13,'sine')
+      pulse(f*2,f*2.02,.08,.055,'sine',.01)
+      break
+    }
+    case 'lootRare':
+      chime([880,1174.7,1318.5,1760],.55,.095,.05)
+      metallic(1318.5,.48,.07,.04,0,1.004)
+      pulse(640,1420,.32,.09,'wind',.02,1.6)
+      break
+    case 'lootMythic':
+      metallic(587.3,.85,.14,0,0,1.003)
+      chime([587.3,880,1174.7,1318.5,1760],.78,.115,.055,.02)
+      subBoom(128,44,.52,.22,.03)
+      break
+    case 'multikill':
+      subBoom(130,36,.45,.36)
+      metallic(880,.55,.11,.02,0,.996)
+      break
   }
 }

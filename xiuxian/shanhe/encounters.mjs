@@ -22,9 +22,9 @@ export function reinforce(g,owner,kind,point){
     event:owner.event,guardian:owner.guardian,trial:owner.trial})
 }
 const part=(c,i)=>c.id+'-'+i
-const memberDelay=20
-const packDelay=6
-const spread=3
+const memberDelay=15
+const packDelay=5
+const spread=2
 function formation(g,c,i){
   const group=localKinds(g.region)
   if(c.boss)return group[7]

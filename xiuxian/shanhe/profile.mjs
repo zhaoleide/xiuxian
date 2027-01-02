@@ -45,10 +45,13 @@ function build(data,school,level){
   return {slots:[...slots],priority:[...priority],art}
 }
 function settings(data){
-  const {radius,threshold,salvage,difficulty,avoidBoss}=data??{}
+  const {radius,threshold,salvage,difficulty,avoidBoss,salvageTier}=data??{}
   valid([15,30,50].includes(radius)&&count(threshold)&&threshold<=100&&
-    [0,1,2].includes(difficulty)&&typeof salvage==='boolean'&&typeof avoidBoss==='boolean')
-  return {radius,threshold,salvage,difficulty,avoidBoss}
+    [0,1,2].includes(difficulty)&&typeof salvage==='boolean'&&typeof avoidBoss==='boolean'&&
+    (salvageTier===undefined||[0,1,2,3].includes(salvageTier)))
+  return salvageTier!==undefined
+    ?{radius,threshold,salvage,difficulty,avoidBoss,salvageTier}
+    :{radius,threshold,salvage,difficulty,avoidBoss}
 }
 
 // Keep the V2 codec authoritative for the chapter, equipment, pending sword and realm gates.
@@ -156,9 +159,13 @@ export function dropSword({p,rng},source){
 
 const protectedSword=id=>id==='caravan-blade'||/^(sword|trial)-\d+$/.test(id)
 const value=item=>(item.tier??0)+1
+export function swordScore(s){
+  return !s?0:((s.tier??0)+1)*100+(s.roll??0)*12+(s.pierce&&s.echo?35:0)+(s.affix===1||s.affix===4?8:4)
+}
 export function awardSword({p},item,protect=false){
   if(ownsSword(p,item.id))return 'duplicate'
-  if(p.config.salvage&&!protect&&!protectedSword(item.id)&&item.tier<=1){
+  const maxTier=p.config.salvageTier??1
+  if(p.config.salvage&&!protect&&!protectedSword(item.id)&&(item.tier||0)<=maxTier){
     p.materials=Math.min(Number.MAX_SAFE_INTEGER,p.materials+value(item))
     return 'salvaged'
   }
@@ -181,4 +188,21 @@ export function destroySword(p,id){
   const gain=value(p.inventory.splice(i,1)[0])
   p.materials=Math.min(Number.MAX_SAFE_INTEGER,p.materials+gain)
   return gain
+}
+export function destroyBelow(p,maxTier){
+  const keep=[],eqId=p.equipment.sword?.id
+  let count=0,materials=0
+  for(const s of p.inventory){
+    if(protectedSword(s.id)||p.locked.includes(s.id)||s.id===eqId||(s.tier||0)>maxTier){
+      keep.push(s)
+    }else{
+      count++
+      materials+=value(s)
+    }
+  }
+  if(count){
+    p.inventory=keep
+    p.materials=Math.min(Number.MAX_SAFE_INTEGER,p.materials+materials)
+  }
+  return {count,materials}
 }

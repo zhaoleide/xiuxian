@@ -58,11 +58,21 @@ function placeNames(c,cam,g,size){
     caption(c,p.name,x,y,p.minor?size-2:size,color)
   }
 }
-function bar(c,x,y,w,frac,color){
+function trailRatio(a,time){
+  if(a.trailHp==null||a.trailAt==null||!(a.maxHp>0))return a.hp/(a.maxHp||1)
+  const trail=Math.max(a.hp,a.trailHp-Math.max(0,time-a.trailAt-.15)*a.maxHp*2.1)
+  return trail/a.maxHp
+}
+function bar(c,x,y,w,frac,color,trailFrac=frac){
   const left=Math.round(x-w*.5)
+  const f=clamp(frac,0,1),tf=clamp(trailFrac,0,1)
   c.fillStyle='#130c0ce0';c.fillRect(left-1,y-1,w+2,6)
   c.fillStyle='#472524';c.fillRect(left,y,w,4)
-  c.fillStyle=color;c.fillRect(left,y,w*clamp(frac,0,1),4)
+  if(tf>f+.005){
+    c.fillStyle='#fff2cc'
+    c.fillRect(left+w*f,y,w*(tf-f),4)
+  }
+  c.fillStyle=color;c.fillRect(left,y,w*f,4)
   c.fillStyle='#ffffff45';c.fillRect(left,y,w,1)
 }
 const nameHeight=e=>e.boss?3.25:e.kind==='rider'?2.96:e.dummy||e.elite||e.nest?2.54:1.97
@@ -98,7 +108,7 @@ function units(c,cam,g,size,protectedHero){
       while((row=reserved.find(collision)))py=row.top-below-4
       reserved.push({x,half,top:py-above,bottom:py+below})
     }else if(reserved.some(collision))continue
-    if(!e.dummy)bar(c,x,py,width,e.hp/e.maxHp,e.exposedUntil>g.time?'#ffcc73':e.elite?'#e98649':'#df5646')
+    if(!e.dummy)bar(c,x,py,width,e.hp/e.maxHp,e.exposedUntil>g.time?'#ffcc73':e.elite?'#e98649':'#df5646',trailRatio(e,g.time))
     if(e.shock){
       c.fillStyle='#daecff';c.strokeStyle='#5234aa';c.lineWidth=1
       for(let j=0;j<e.shock;j++){
@@ -150,8 +160,13 @@ function numbers(c,cam,g,size,hero,debuff,occupied){
   occupied.push({x:0,half:343*ui,top:0,bottom:122*ui},
     {x:0,half:267*ui,top:0,bottom:277*ui},
     {x:cam.w,half:253*ui,top:0,bottom:(g.auto?.active?445:230)*ui})
-  const budget=occupied.length+26
-  const compact=events.length>12
+  if(g.streak&&g.streak.count>=3&&g.streak.until>g.time){
+    const sx=clamp(cam.w-118*ui,110,cam.w-92)
+    const sy=clamp((g.auto?.active?470:262)*ui,160,cam.h-140)
+    occupied.push({x:sx,half:62,top:sy-40,bottom:sy+42})
+  }
+  const budget=occupied.length+58
+  const compact=events.length>20
   for(const f of events){
     if(occupied.length>=budget)break
     const hurt=f.kind==='hurt',drop=f.kind==='reward'
@@ -169,6 +184,7 @@ function numbers(c,cam,g,size,hero,debuff,occupied){
     // the status text above the health bar.
     if(hurt)x=p.x+side*(sprite.half+Math.max(39,cam.u*.9)+10*k)
     if(f.crit)x+=side*size*1.4*k
+    else if(f.kind==='hit')x+=Math.sin(f.x*11+f.start*31+f.amount)*24*k
     if(drop&&Math.abs(x-hero.x)<cam.u*1.36&&Math.abs(p.y-hero.y)<cam.u*2.2){
       x=hero.x+(x<hero.x?-1:1)*cam.u*1.4
     }
@@ -177,7 +193,7 @@ function numbers(c,cam,g,size,hero,debuff,occupied){
     const post=g.practice
     const training=f.kind==='hit'&&post&&post.x===f.x&&post.y===f.y
     const rise=training?cam.u*nameHeight(post)+size+14:cam.u*(drop?.81:hurt?1.24:2.32)
-    let y=p.y-rise-(f.crit?size*(5.4*k-1.9*k*k):k*42)
+    let y=p.y-rise-(f.crit?size*(5.4*k-1.9*k*k):f.kind==='hit'?66*k-26*k*k:k*42)
     if(p.x<0||p.x>cam.w||p.y<0||y>cam.h+80)continue
     const gap=sprite?sprite.height:size+5
     const half=sprite?sprite.half:drop?Math.max(36,(f.label?.length||0)*size*.5):size+3
@@ -216,6 +232,30 @@ function numbers(c,cam,g,size,hero,debuff,occupied){
   }
   c.globalAlpha=1
 }
+function drawStreak(c,cam,g){
+  const st=g.streak
+  if(!st||st.count<3||st.until<=g.time||g.noNumbers)return
+  const ui=hudScale(cam.w,cam.h)
+  const age=g.time-st.at,pop=1+.32*Math.max(0,1-age/.18)**2
+  const left=clamp((st.until-g.time)/4.5,0,1)
+  const title=st.count>=25?'诛灭':st.count>=10?'破阵':'连斩'
+  const color=st.count>=25?'#ff9d52':st.count>=10?'#ffe078':'#9fffe8'
+  const x=clamp(cam.w-118*ui,110,cam.w-92)
+  const y=clamp((g.auto?.active?470:262)*ui,160,cam.h-140)
+  c.save()
+  c.globalAlpha=clamp(left*4,0,1)
+  c.translate(x,y)
+  c.scale(pop,pop)
+  c.font='900 32px "Arial Black","Noto Serif CJK SC",serif'
+  c.lineWidth=6;c.strokeStyle='#140f0c';c.strokeText(String(st.count),0,0)
+  c.fillStyle=color;c.fillText(String(st.count),0,0)
+  c.font='700 16px "Noto Serif CJK SC","Songti SC",serif'
+  c.lineWidth=4;c.strokeStyle='#140f0c';c.strokeText(title,0,22)
+  c.fillStyle='#fff6df';c.fillText(title,0,22)
+  c.fillStyle='#0d1414cc';c.fillRect(-38,29,76,4)
+  c.fillStyle=color;c.fillRect(-38,29,76*left,4)
+  c.restore()
+}
 export function labels(c,cam,g,crowded){
   if(!g.p.explored)return
   const size=clamp(Math.round(cam.h/49),14,19)
@@ -225,7 +265,7 @@ export function labels(c,cam,g,crowded){
   const occupied=units(c,cam,g,size,crowded?pt:null)
   const debuff=h.freezeUntil>g.time?'冰冻':h.rootUntil>g.time?'束缚':h.poisonUntil>g.time?'中毒':h.slowUntil>g.time?'缓速':''
   if(h.hp<h.maxHp||g.mode!=='field'||g.auto?.active){
-    bar(c,pt.x,Math.round(pt.y-2.4*cam.u),56,h.hp/h.maxHp,'#76e1a4')
+    bar(c,pt.x,Math.round(pt.y-2.4*cam.u),56,h.hp/h.maxHp,'#76e1a4',trailRatio(h,g.time))
     if(debuff)caption(c,debuff,pt.x,pt.y-2.4*cam.u-4,size-1,'#c1e7fa')
   }
   for(const z of g.hazards)if(z.safe){
@@ -233,5 +273,6 @@ export function labels(c,cam,g,crowded){
     caption(c,z.kind==='ward'?'护心':'安全',x,y+3,size-1,'#cbffff')
   }
   numbers(c,cam,g,size,pt,debuff,occupied)
+  drawStreak(c,cam,g)
   c.restore()
 }

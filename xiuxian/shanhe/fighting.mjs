@@ -12,9 +12,14 @@ function contact(g,e,source,amount,crit,direction){
   const heavy=source==='basic'?h.step===3:finishers.has(source)
   const weight=crit?3:heavy?2:source==='basic'?0:1
   const dir=direction??Math.atan2(e.y-h.y,e.x-h.x)
-  const hit={kind:'hit',start:g.time,duration:crit?.88:.6,x:e.x,y:e.y,amount,crit,source,weight,dir}
+  const school=source?.[0]==='t'?'thunder':source?.[0]==='s'?'sword':'basic'
+  const hit={kind:'hit',start:g.time,duration:crit?.88:.6,x:e.x,y:e.y,amount,crit,source,weight,dir,school}
   g.effects.push(hit)
-  e.flash=g.time+.13
+  e.flash=g.time+.16
+  e.hurtUntil=g.time+(e.boss?.13:weight>=2?.28:.20)
+  if(!e.boss&&!e.elite&&!e.windup&&weight>=2){
+    e.staggerUntil=Math.max(e.staggerUntil||0,g.time+(crit?.22:.14))
+  }
   // 多段攻击保留每笔伤害，同一瞬间的姿势和声音只取最重的一击。
   if(e.impact?.start!==g.time||weight>e.impact.weight)e.impact=hit
   if(h.actionId===source&&g.time-h.actionStart<=(skill(source)?.windup??.17)+.05&&
@@ -31,7 +36,7 @@ export function playContact(g){
   const {weight,source}=hit
   if(g.time<g.nextClang&&weight<=g.clangWeight)return
   g.clangWeight=weight
-  g.nextClang=g.time+.12
+  g.nextClang=g.time+.055
   g.sound(weight===3?'critical':source==='basic'?weight===2?'finisher':'hit':
     source?.[0]==='t'?'boltHit':'edgeHit',panOf(g.hero,hit))
 }
@@ -51,10 +56,29 @@ export function strike(g,e,base,source,direction){
     e.hp-=hp
     g.lastFight=g.time
   }
+  const prevTrail=e.trailHp!=null&&e.trailAt!=null
+    ?Math.max(e.hp,e.trailHp-Math.max(0,g.time-e.trailAt-.15)*e.maxHp*2.1)
+    :e.hp+hp
+  e.trailHp=Math.max(e.hp+hp,prevTrail)
+  e.trailAt=g.time
   contact(g,e,source,damage,crit,direction)
   if(e.hp===0){
-    g.effects.push({kind:'death',start:g.time,duration:.42,x:e.x,y:e.y,rig:e.kind,dir:e.dir,
-      scale:e.scale,impact:e.impact})
+    const school=source?.[0]==='t'?'thunder':'sword'
+    g.effects.push({kind:'death',start:g.time,duration:.62,x:e.x,y:e.y,rig:e.kind,dir:e.dir,
+      scale:e.scale,impact:e.impact,school,boss:!!e.boss,elite:!!e.elite})
+    let scars=0
+    for(const f of g.effects)if(f.kind==='scar')scars++
+    if(scars<14){
+      g.effects.push({kind:'scar',start:g.time,duration:2.2,x:e.x,y:e.y,
+        dir:e.impact?.dir??e.dir,school,radius:e.boss?1.7:e.elite?1.1:.78})
+    }
+    if(!e.dummy){
+      const active=g.streak&&g.streak.until>g.time
+      const count=(active?g.streak.count:0)+1
+      const burst=g.streak?.lastAt===g.time?(g.streak.burst||1)+1:1
+      g.streak={count,until:g.time+4.5,at:g.time,lastAt:g.time,burst}
+      if(burst===3||count===10||count===25||count===50)g.fxSound?.('multikill',0)
+    }
     grant(g,e)
     if(e===g.target)g.target=null
   }
@@ -77,6 +101,11 @@ export function hurt(g,amount,source){
     if(!value)return 0
   }
   value=Math.min(h.hp,value)
+  const prevTrail=h.trailHp!=null&&h.trailAt!=null
+    ?Math.max(h.hp-value,h.trailHp-Math.max(0,g.time-h.trailAt-.15)*h.maxHp*2.1)
+    :h.hp
+  h.trailHp=Math.max(h.hp,prevTrail)
+  h.trailAt=g.time
   h.hp-=value
   g.lastFight=g.time
   h.flash=g.time+.17

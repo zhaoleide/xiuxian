@@ -2,7 +2,7 @@ import {pixelCache} from './cells.mjs'
 
 // Use reference-size glyphs so the short squash and rebound never add a new
 // entry to the cache. Limit total area even when damage spans many digits.
-const tiles=pixelCache(2_000_000)
+const tiles=pixelCache(3_500_000)
 
 function seal(c,x){
   c.save()
@@ -28,7 +28,7 @@ function seal(c,x){
   c.restore()
 }
 
-function makeTile(text,crit,hurt){
+function makeTile(text,crit,hurt,tone='basic'){
   const tile=document.createElement('canvas'),c=tile.getContext('2d')
   const font='900 40px "Arial Black","DejaVu Sans",Arial,sans-serif'
   c.font=font
@@ -42,13 +42,25 @@ function makeTile(text,crit,hurt){
   c.lineJoin='round'
   if(crit)seal(c,-width/2-25)
   const color=c.createLinearGradient(0,-16,0,17)
-  color.addColorStop(0,hurt?'#ffebca':'#ffffff')
-  color.addColorStop(.43,crit?'#fffaba':hurt?'#ff9683':'#fffff9')
-  color.addColorStop(.53,crit?'#ffcc39':hurt?'#ff7566':'#fff7e5')
-  color.addColorStop(1,crit?'#ff8712':hurt?'#fb3e30':'#ffe1a9')
+  if(hurt){
+    color.addColorStop(0,'#ffebca');color.addColorStop(.43,'#ff9683')
+    color.addColorStop(.53,'#ff7566');color.addColorStop(1,'#fb3e30')
+  }else if(crit){
+    color.addColorStop(0,'#ffffff');color.addColorStop(.43,'#fffaba')
+    color.addColorStop(.53,'#ffcc39');color.addColorStop(1,'#ff8712')
+  }else if(tone==='sword'){
+    color.addColorStop(0,'#ffffff');color.addColorStop(.43,'#d6fff8')
+    color.addColorStop(.53,'#6df0dc');color.addColorStop(1,'#28bba8')
+  }else if(tone==='thunder'){
+    color.addColorStop(0,'#ffffff');color.addColorStop(.43,'#ede5ff')
+    color.addColorStop(.53,'#c49dff');color.addColorStop(1,'#7e52ff')
+  }else{
+    color.addColorStop(0,'#ffffff');color.addColorStop(.43,'#fffff9')
+    color.addColorStop(.53,'#fff7e5');color.addColorStop(1,'#ffe1a9')
+  }
   c.font=font
   c.lineWidth=crit?7:6
-  c.strokeStyle=crit?'#39140a':hurt?'#471017':'#1a140f'
+  c.strokeStyle=crit?'#39140a':hurt?'#471017':tone==='sword'?'#0b1c1f':tone==='thunder'?'#140b29':'#1a140f'
   c.strokeText(text,0,crit?18:16)
   c.strokeText(text,0,14)
   if(crit){
@@ -70,8 +82,10 @@ function makeTile(text,crit,hurt){
 
 export function damageNumber(f,size,age,compact){
   const hurt=f.kind==='hurt',crit=!!f.crit
+  const tone=f.source?.[0]==='t'?'thunder':f.source?.[0]==='s'?'sword':'basic'
   const text=(hurt?'−':'')+f.amount
-  const tile=tiles((crit?'crit/':hurt?'hurt/':'hit/')+text,()=>makeTile(text,crit,hurt))
+  const key=(crit?'crit/':hurt?'hurt/':tone+'/')+text
+  const tile=tiles(key,()=>makeTile(text,crit,hurt,tone))
   const em=size*(crit?(compact?2.06:2.53):hurt?1.41:compact?1.14:1.35)
   const t=Math.min(1,age/(crit?.067:.045))
   const settle=1-Math.min(1,Math.max(0,(age-(crit?.067:.045))/(crit?.165:.11)))

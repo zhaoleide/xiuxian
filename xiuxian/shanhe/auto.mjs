@@ -194,7 +194,9 @@ function recall(g,enemies,windup){
       if(m.until-g.time<1)expires=true
     }
   }
-  return hits.size>=2||expires
+  return hits.size>=2||expires||
+    (enemies.length<=2&&[...hits].some(e=>e.hp<=e.maxHp*.45)&&
+      (g.hero.marks||[]).every(m=>m.until-g.time<7.3))
 }
 function aim(g,s,targets){
   const {id,range}=s,h=g.hero
@@ -203,7 +205,8 @@ function aim(g,s,targets){
   if(!near.length)return
   if(id==='t2'){
     const charged=near.filter(e=>e.shock&&e.shockUntil>g.time+s.windup)
-    return (charged.length>=3||charged.some(e=>(e.elite||e.boss)&&e.shock>=3))&&charged[0]
+    return (charged.length>=3||charged.some(e=>(e.elite||e.boss)&&e.shock>=3)||
+      (targets.length<=2&&charged.some(e=>e.shock>=2)))&&charged[0]
   }
   if(id==='s6'){
     // 飞燕绕过中线。将准星偏到一侧，让一翼扫过敌人脚下。

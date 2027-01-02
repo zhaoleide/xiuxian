@@ -77,13 +77,30 @@ export function bladeLight(c,x,y,u,h,g,pose){
 
 // Recoil is visual only. Keep enemy feet, bars, target selection and all
 // collision tests at the simulation's location.
-export function reaction(e,hero,t){
+function impactState(e,hero,t){
   const hit=e.impact,weight=hit?.weight??0
-  const age=t-(hit?.start??e.flash-.13),span=.17+.026*weight
+  const age=t-(hit?.start??e.flash-.16),span=.20+.032*weight
   if(!(age>0&&age<span))return null
   const dir=hit?.dir??Math.atan2(e.y-hero.y,e.x-hero.x)
   const k=age/span
   const impulse=k<.25?Math.sin(k*2*Math.PI):.5+.5*Math.cos((k-.25)*Math.PI/.75)
-  const strength=(e.boss?.26:e.dummy?.32:1)*[.14,.235,.31,.405][weight]*impulse
-  return {x:Math.cos(dir)*strength,y:Math.sin(dir)*TY*strength}
+  return {weight,dir,k,impulse}
+}
+export function reaction(e,hero,t){
+  const s=impactState(e,hero,t)
+  if(!s)return null
+  const strength=(e.boss?.26:e.dummy?.32:1)*[.16,.25,.34,.44][s.weight]*s.impulse
+  return {x:Math.cos(s.dir)*strength,y:Math.sin(s.dir)*TY*strength}
+}
+export function impactKinematics(e,hero,t){
+  const s=impactState(e,hero,t)
+  if(!s)return null
+  const {weight,dir,k,impulse}=s
+  const strength=(e.boss?.26:e.dummy?.32:1)*[.16,.25,.34,.44][weight]*impulse
+  const height=e.boss?0:e.dummy?.04:[.06,.18,.36,.52][weight]
+  const lift=height*4*k*(1-k)
+  const tilt=Math.sign(Math.cos(dir)||1)*(e.boss?.08:[.12,.20,.30,.40][weight])*impulse
+  const sx=k<.25?1+(.12+.05*weight)*Math.sin(k*2*Math.PI):1-.06*Math.sin((k-.25)*Math.PI/.75)
+  const sy=1/sx
+  return {x:Math.cos(dir)*strength,y:Math.sin(dir)*TY*strength,lift,tilt,sx,sy,imp:impulse}
 }

@@ -12,6 +12,7 @@ with surface() as (browser, url):
         't0','t1_charge','t1_release','t1_pulse','t2','t3','t4','t5','t6',
         't7_charge','t7_release','t8','t9_charge','t9_release','t9_pulse',
         't10_charge','t10_release','t11_charge','t11_release',
+        'orbPickup','lootRare','lootMythic','multikill',
         'pan_left','pan_right','muted'
       ]
       const rate = 48000, step = rate * 1.5

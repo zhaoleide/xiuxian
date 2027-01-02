@@ -1,12 +1,12 @@
-import {realm} from '../src/growth.mjs'
+import {realm,nextRealm} from '../src/growth.mjs'
 import {skill,skills} from './skills.mjs'
-import {slots,nearestInteraction,objective,onlineMode} from './game.mjs'
+import {slots,nearestInteraction,objective,onlineMode,fighting} from './game.mjs'
 import {remaining} from './spells.mjs'
 import {miniMap} from './cartography.mjs'
 import {zoneName,info,location} from './world.mjs'
 import {dist,length} from './path.mjs'
 import {options} from './secrets.mjs'
-import {needXP,inventoryLimit} from './profile.mjs'
+import {needXP,inventoryLimit,swordScore} from './profile.mjs'
 import {$,keys,fmt,asTime,assign,sprite,schools,escapeText} from './format.mjs'
 
 // Updating a settled HUD should not invalidate the browser's text layout.
@@ -120,9 +120,11 @@ function report(g){
   }
   const total=(a.grades||[]).slice(2).reduce((sum,n)=>sum+n,0)
   const seconds=Math.ceil(p.timers[a.waitingFor]||0)
-  const title=!a.active?escapeText(a.reason):seconds?'挂机中 · '+seconds+' 秒后补怪':'挂机中　'+asTime(g.time-a.start)
+  const elapsed=g.time-a.start
+  const rate=elapsed>=5?'<br>效率 '+Math.round(a.kills*60/elapsed)+' 怪/分 · 经验 +'+fmt(Math.round(a.xp*60/elapsed))+'/分':''
+  const title=!a.active?escapeText(a.reason):seconds?'挂机中 · '+seconds+' 秒后补怪':'挂机中　'+asTime(elapsed)
   const more=g.mode==='secret'&&a.active?'<button data-action="stopRound">'+(a.stopAfterRound?'取消停挂':'本轮即停')+'</button>':''
-  assign('autoReport','<b>'+title+'</b><br>击败 '+a.kills+'　经验 +'+fmt(a.xp)+'<br>灵气 +'+fmt(a.essence)+'　升级 '+a.levels+' 次<br>锻材 +'+a.materials+'　耗药 '+a.potions+' 瓶<br>获得 '+a.items+' 剑　玄品以上 '+total+
+  assign('autoReport','<b>'+title+'</b><br>击败 '+a.kills+'　经验 +'+fmt(a.xp)+'<br>灵气 +'+fmt(a.essence)+'　升级 '+a.levels+' 次<br>锻材 +'+a.materials+'　耗药 '+a.potions+' 瓶<br>获得 '+a.items+' 剑　玄品以上 '+total+rate+
   (p.inventory.length>inventoryLimit*.9?'<br>行囊余 '+Math.max(0,inventoryLimit-p.inventory.length)+' 格':'')+'<br>'+more+'<button data-action="policy">策略</button>')
 }
 function tooltip(e){
@@ -147,6 +149,12 @@ export function createHUD(){
     old=g
     next=g.time+.083
     player(g);tasks(g);slotsUpdate(g);report(g)
+    const {p}=g
+    const bagBtn=document.querySelector('#tools [data-action="bag"]')
+    const charBtn=document.querySelector('#tools [data-action="character"]')
+    const equipped=swordScore(p.equipment.sword)
+    if(bagBtn)bagBtn.classList.toggle('alert',p.overflow.length>0||p.inventory.some(s=>swordScore(s)>equipped))
+    if(charBtn)charBtn.classList.toggle('alert',!!nextRealm(p)?.ready&&!fighting(g))
     write($('zone'),zoneName(g.map,g.hero))
     write($('coord'),Math.round(g.hero.x)+' · '+Math.round(g.hero.y))
     paint(g)

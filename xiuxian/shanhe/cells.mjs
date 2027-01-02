@@ -26,6 +26,7 @@ export function pixelCache(limit){
   }
 }
 const frames=pixelCache(4_500_000)
+const whiteFrames=pixelCache(2_500_000)
 const bounds=new Map()
 export function frameBounds(sheet,column,row,size){
   if(!Object.hasOwn(crops,sheet))return [0,0,size,size]
@@ -35,7 +36,8 @@ export function frameBounds(sheet,column,row,size){
 }
 export function blit(ctx,sheet,picture,column,row,size,x,y,dimension,flash=0){
   const dim=Math.round(dimension),id=sheet+'/'+column+'/'+row
-  const v=frames(id+'/'+dim,()=>{
+  const key=id+'/'+dim
+  const v=frames(key,()=>{
     const left=column*size,top=row*size,ratio=dim/size
     const [dx,dy,w,h]=frameBounds(sheet,column,row,size)
     const tile=document.createElement('canvas')
@@ -49,11 +51,26 @@ export function blit(ctx,sheet,picture,column,row,size,x,y,dimension,flash=0){
   const px=x+v.dx,py=y+v.dy
   ctx.drawImage(v,px,py)
   if(flash>0){
-    // Re-light only the struck sprite, using the opacity of its existing frame.
     ctx.save()
-    ctx.globalAlpha*=flash
-    ctx.globalCompositeOperation='lighter'
-    ctx.drawImage(v,px,py)
+    if(flash>.52){
+      const wv=whiteFrames(key,()=>{
+        const tile=document.createElement('canvas')
+        tile.width=v.width;tile.height=v.height
+        const q=tile.getContext('2d')
+        q.drawImage(v,0,0)
+        q.globalCompositeOperation='source-atop'
+        q.fillStyle='#ffffff'
+        q.fillRect(0,0,tile.width,tile.height)
+        return tile
+      })
+      ctx.globalAlpha*=Math.min(.9,(flash-.35)*1.35)
+      ctx.drawImage(wv,px,py)
+    }else{
+      // Re-light only the struck sprite, using the opacity of its existing frame.
+      ctx.globalAlpha*=flash
+      ctx.globalCompositeOperation='lighter'
+      ctx.drawImage(v,px,py)
+    }
     ctx.restore()
   }
 }

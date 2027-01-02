@@ -61,12 +61,18 @@ export function prepareThunder(g,s,point,dir) {
     case 't7': {
       const e = lock(g,point,range)
       if (!e) return
-      return () => {
+      return start => {
         if (e.hp<=0 || !g.enemies.includes(e) || distance(h,e)>range || !g.visible(h,e)) return false
         if (id==='t0') chain(g,id,e)
         else if (id==='t7') {
-          effect(g,id,'chain',h,.32,.44,e)
-          g.hit(e,42+16*(charged(g,e) ? e.shock : 0),id)
+          const stacks = charged(g,e) ? e.shock : 0
+          effect(g,id,'chain',h,.36,.44,e)
+          g.hit(e,26+10*stacks,id)
+          at(g,start+.10,()=>{
+            if (e.hp<=0 || !g.enemies.includes(e)) return
+            effect(g,id,'spark',e,.24,.65)
+            g.hit(e,20+8*stacks,id)
+          })
         } else {
           effect(g,id,'chain',h,.24,.24,e)
           e.stunUntil = Math.max(e.stunUntil||0,g.time+.75)
@@ -88,12 +94,16 @@ export function prepareThunder(g,s,point,dir) {
       }
     }
     case 't5':
-      return groundCast(g,point,range,()=>{
-        effect(g,id,'field',point,.6,3)
+      return groundCast(g,point,range,start=>{
+        effect(g,id,'field',point,.65,3)
         for (const e of around(g,point,3)) {
           if (!e.boss && !e.elite) e.rootUntil = Math.max(e.rootUntil||0,g.time+2)
-          g.hit(e,22,id)
+          g.hit(e,11,id)
         }
+        at(g,start+.12,()=>{
+          effect(g,id,'spark',point,.24,.95)
+          for (const e of around(g,point,3)) g.hit(e,13,id)
+        })
       })
     case 't6':
       return start => wave(g,id,start,position(h),range)
@@ -116,11 +126,11 @@ export function prepareThunder(g,s,point,dir) {
       const targets = around(g,point,4.5).filter(e=>distance(h,e)<=range && g.visible(h,e))
       if (!targets.length) return
       targets.sort((a,b)=>distance(a,point)-distance(b,point))
-      return () => {
+      return start => {
         const live = targets.slice(0,7).filter(e=>e.hp>0 && g.enemies.includes(e) &&
           distance(h,e)<=range && g.visible(h,e))
         if (!live.length) return false
-        judgement(g,id,live)
+        judgement(g,id,live,start)
       }
     }
   }
@@ -156,12 +166,19 @@ function dragon(g,id,start,from,dir,range) {
     const a = prev
     const b = dragonPoint(from,dir,range,i)
     if (!g.visible(a,b) || !g.visible(from,b)) break
-    at(g,start+(i-1)*.08,()=>{
+    const segTime = start+(i-1)*.08
+    at(g,segTime,()=>{
       effect(g,id,'dragon',a,.54,1.6,b,{facing:Math.cos(dir)<-1e-6?-1:1})
+      const segDir = angle(a,b)
       for (const e of around(g,b,1.6)) {
         if (hits.has(e) || !g.visible(from,e)) continue
         hits.add(e)
-        g.hit(e,42,id,angle(a,b))
+        g.hit(e,24,id,segDir)
+        at(g,segTime+.085,()=>{
+          if (e.hp<=0 || !g.enemies.includes(e)) return
+          effect(g,id,'spark',e,.22,.6)
+          g.hit(e,22,id,segDir)
+        })
       }
     })
     prev = b
@@ -169,16 +186,30 @@ function dragon(g,id,start,from,dir,range) {
   return prev !== from
 }
 
-function judgement(g,id,targets) {
+function judgement(g,id,targets,start=g.time) {
   const hits = new Map()
   const centers = targets.map(position)
   for (const [order,p] of centers.entries()) {
-    effect(g,id,'bolt',p,.58,1.8,null,{order})
+    effect(g,id,'bolt',p,.62,1.8,null,{order})
     for (const e of around(g,p,1.8)) {
       const count = hits.get(e)||0
       if (count>=3) continue
       hits.set(e,count+1)
-      g.hit(e,count ? 12 : 48,id,outward(p,e))
+      g.hit(e,count ? 10 : 28,id,outward(p,e))
     }
+  }
+  for (const [dt,first,extra] of [[.11,12,6],[.22,16,8]]) {
+    at(g,start+dt,()=>{
+      const waveHits = new Map()
+      for (const p of centers) {
+        effect(g,id,'spark',p,.26,.95)
+        for (const e of around(g,p,1.8)) {
+          const count = waveHits.get(e)||0
+          if (count>=2) continue
+          waveHits.set(e,count+1)
+          g.hit(e,count ? extra : first,id,outward(p,e))
+        }
+      }
+    })
   }
 }
