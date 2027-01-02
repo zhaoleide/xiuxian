@@ -3,7 +3,7 @@ import {startAuto,stopAuto,tickAuto} from './auto.mjs'
 import {tickMonsters} from './monsters.mjs'
 import {tickSpells,basic,cast,dodge,remaining} from './spells.mjs'
 import {switchSchool,skill} from './skills.mjs'
-import {nearest,offset} from './spell-state.mjs'
+import {CHARGED_SFX,nearest,offset,panOf} from './spell-state.mjs'
 import {dist} from './path.mjs'
 import {walkTo,tickWalk,wireMovement,manualStep,speed} from './navigation.mjs'
 import {advanceTimers,reinforce,loadCamps} from './encounters.mjs'
@@ -118,7 +118,7 @@ function use(g,action,point){
   if(h.freezeUntil>g.time||h.busyUntil>g.time)return false
   const q=aim(g,point)
   const result=action==='basic'?basic(g,q):action==='dodge'?dodge(g,point||offset(h,h.dir,3)):cast(g,action,q)
-  if(result)g.sound(action==='basic'?'swing':action==='dodge'?'dodge':action[0]==='t'?'thunder':'qiSlash')
+  if(result)g.sound(action==='basic'?'swing'+(g.hero.step||1):action==='dodge'?'dodge':CHARGED_SFX.has(action)?action+'_charge':action,panOf(h,action==='dodge'?point:q))
   return result
 }
 // Allow manual dodging, skill weaving, or late WASD steps during post-hit

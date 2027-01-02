@@ -30,7 +30,7 @@ export function configuration(g,u,data,refresh){
     p.cultivation.art=Number(data.art)
     g.refresh();save()
   }else if(data.action==='ascend'){
-    if(!fighting(g)&&advanceRealm(g)){g.sound('thunder');save('气脉贯通，已突破。')}
+    if(!fighting(g)&&advanceRealm(g)){g.sound('breakthrough');save('气脉贯通，已突破。')}
   }else if(data.page!=null){
     u.page=Number(data.page);u.item=u.page*12;refresh()
   }else if(data.item!=null){

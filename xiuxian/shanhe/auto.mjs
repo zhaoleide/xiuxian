@@ -1,6 +1,6 @@
 import {skill} from './skills.mjs'
 import {basic,cast,remaining} from './spells.mjs'
-import {along,angle,offset,position} from './spell-state.mjs'
+import {CHARGED_SFX,along,angle,offset,panOf,position} from './spell-state.mjs'
 import {dist,length,segmentDistance} from './path.mjs'
 import {inHazard} from './monsters.mjs'
 import {speed} from './navigation.mjs'
@@ -163,7 +163,7 @@ function advance(g,route,step){
 
 function perform(g,id,p){
   const ok=id==='basic'?basic(g,p):cast(g,id,p)
-  if(ok)g.sound?.(id==='basic'?'swing':id[0]==='t'?'thunder':'qiSlash')
+  if(ok)g.sound?.(id==='basic'?'swing'+(g.hero.step||1):CHARGED_SFX.has(id)?id+'_charge':id,panOf(g.hero,p))
   return ok
 }
 

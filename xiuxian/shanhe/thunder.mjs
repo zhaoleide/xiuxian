@@ -1,4 +1,4 @@
-import {angle,at,blink,clip,distance,effect,groundCast,grounded,lock,moveTo,nearest,offset,position,relic,shock} from './spell-state.mjs'
+import {angle,at,blink,clip,distance,effect,groundCast,grounded,lock,moveTo,nearest,offset,panOf,position,relic,shock} from './spell-state.mjs'
 
 const charged = (g,e) => e.shock>0 && e.shockUntil>g.time
 const outward = (center,e) => distance(center,e)>.01 ? angle(center,e) : undefined
@@ -26,6 +26,7 @@ function field(g,id,start,point) {
   effect(g,id,banner?'banner':'field',point,banner?5:3,radius)
   for (let i=0;i<5;i++) {
     at(g,start+i*(banner?1:.6),()=>{
+      if (!banner || i>0) g.fxSound?.(banner?'t9_pulse':'t1_pulse',panOf(g.hero,point))
       effect(g,id,banner?'ring':'bolt',point,.3,radius)
       for (const e of around(g,point,radius)) {
         g.hit(e,banner ? 14 : 12,id,outward(point,e))

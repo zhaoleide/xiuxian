@@ -4,6 +4,7 @@ import {trainingHit} from './stories.mjs'
 import {grant} from './rewards.mjs'
 import {dist} from './path.mjs'
 import {skill} from './skills.mjs'
+import {panOf} from './spell-state.mjs'
 
 const finishers=new Set(['s7','s11','t7','t10','t11'])
 function contact(g,e,source,amount,crit,direction){
@@ -32,7 +33,7 @@ export function playContact(g){
   g.clangWeight=weight
   g.nextClang=g.time+.12
   g.sound(weight===3?'critical':source==='basic'?weight===2?'finisher':'hit':
-    source?.[0]==='t'?'boltHit':'edgeHit')
+    source?.[0]==='t'?'boltHit':'edgeHit',panOf(g.hero,hit))
 }
 
 export function strike(g,e,base,source,direction){

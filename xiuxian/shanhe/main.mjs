@@ -71,7 +71,8 @@ function setGame(data){
   const fresh=!data
   game=client.game=createGame(data??undefined)
   game.first=fresh
-  game.sound=k=>{if(!document.hidden)sound(k)}
+  game.sound=(k,pan=0)=>{if(!document.hidden)sound(k,pan)}
+  game.fxSound=(k,pan=0)=>{if(!document.hidden)sound(k,pan)}
   nextSave=8
   clock.reset(performance.now())
   if(fresh)game.save()

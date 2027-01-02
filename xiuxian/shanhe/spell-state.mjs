@@ -147,3 +147,7 @@ export function groundCast(g,point,range,release) {
   const valid = () => distance(g.hero,point)<=range && g.visible(g.hero,point)
   if (valid()) return start => valid() && release(start)
 }
+
+export const CHARGED_SFX = new Set(['s9','s11','t1','t7','t9','t10','t11'])
+export const panOf = (h,p) => Math.max(-.75,Math.min(.75,((p?.x ?? h.x)-h.x)/9))
+

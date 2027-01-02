@@ -1,7 +1,7 @@
 import {prepareThunder} from './thunder.mjs'
 import {prepareSword} from './sword.mjs'
 import {skill} from './skills.mjs'
-import {angle,at,clip,distance,effect,mark,nearest,offset,position,sector,shock} from './spell-state.mjs'
+import {CHARGED_SFX,angle,at,clip,distance,effect,mark,nearest,offset,panOf,position,sector,shock} from './spell-state.mjs'
 export {clearSpells} from './spell-state.mjs'
 
 export function remaining(g,id) {
@@ -126,6 +126,7 @@ export function cast(g,id,point) {
       h.castLight = null
       // 前摇中目标失效、地形改变或资源消失时不占用冷却。
       if (release(start)===false) h.cooldowns[id] = g.time
+      else if (CHARGED_SFX.has(id)) g.fxSound?.(id+'_release',panOf(h,target))
     })
   }
   return true

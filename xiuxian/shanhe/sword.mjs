@@ -1,4 +1,4 @@
-import {along,angle,at,blink,clip,distance,effect,groundCast,grounded,lock,mark,moveTo,offset,position,relic,sector} from './spell-state.mjs'
+import {along,angle,at,blink,clip,distance,effect,groundCast,grounded,lock,mark,moveTo,offset,panOf,position,relic,sector} from './spell-state.mjs'
 
 export function prepareSword(g,s,point,dir) {
   const h = g.hero, {id,range} = s
@@ -167,6 +167,7 @@ function twins(g,id,start,from,dir,range) {
       prev = next
     }
   }
+  if (launched) at(g,start+8*.06,()=>g.fxSound?.('s6_return',panOf(g.hero,offset(from,dir,range*.5))))
   return launched
 }
 
@@ -176,6 +177,7 @@ function swordArray(g,id,start,center) {
   effect(g,id,'field',center,4,3.6,null,{lines})
   for (let i=0;i<5;i++) {
     at(g,start+i*.8,()=>{
+      if (i>0) g.fxSound?.('s9_pulse',panOf(g.hero,center))
       const hits = new Set()
       for (const [a,b] of lines) {
         effect(g,id,'line',a,.36,.72,b)
