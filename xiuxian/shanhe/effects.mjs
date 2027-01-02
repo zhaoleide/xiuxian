@@ -1,6 +1,6 @@
 import {project,TY} from './scenery.mjs'
 import {clamp,dist} from './path.mjs'
-import {tau,sat,out,jade,gold,violet,blue,impact,shards,crescent,ribbon} from './spell-light.mjs'
+import {tau,sat,out,jade,gold,violet,blue,impact,shards,crescent,ribbon,shockwave,seal,halo,inkSlash} from './spell-light.mjs'
 import {swordGround,swordCharge,swordEffect,swordMarks,swordShield,twinFlight} from './sword-light.mjs'
 import {arc,stormGround,stormCharge,stormEffect,stormShield,dragonFlight} from './thunder-light.mjs'
 import {shoals} from './tide.mjs'
@@ -165,35 +165,39 @@ function contact(c,x,y,u,f,age,seed,compact){
   if(t>=1)return
   const pal=f.source==='basic'?gold:f.source?.[0]==='t'?violet:jade
   const dir=f.dir??0,a=Math.atan2(Math.sin(dir)*TY,Math.cos(dir))
-  const r=u*(.8+strength*.18)*(compact&&!f.crit?.68:1)
+  const r=u*(.84+strength*.2)*(compact&&!f.crit?.68:1)
   const cy=y-.83*u,spread=out(t*1.48)
   c.save()
   c.globalAlpha*=sat((1-t)*1.55)
   if(heavy){
+    shockwave(c,x,cy,r*(.28+1.08*out(t*1.25)),f.crit?gold:pal,sat((1-t)*1.5)*.86,TY,a)
     const sweep=pal===violet?4.85:2.9
-    crescent(c,x,y,r*(.22+.95*out(t)),dir-sweep*.5,sweep,r*.066*(1-t),pal)
+    crescent(c,x,y,r*(.22+.95*out(t)),dir-sweep*.5,sweep,r*.07*(1-t),pal)
   }
   if(t<.8&&strength>0){
     if(pal===violet){
       const n=compact&&!heavy?1:heavy?4:2
       for(let i=0;i<n;i++){
         const angle=a+i*tau/n+.42*Math.sin(seed+i*2.4+t*7)
-        const reach=r*(.25+.88*spread)*(i%2?.72:1)
+        const reach=r*(.28+.92*spread)*(i%2?.72:1)
         arc(c,x,cy,x+Math.cos(angle)*reach,cy+Math.sin(angle)*reach*.83,
-          r*.056*(1-t),seed+i*3+Math.floor(age*25),i%2?blue:violet,compact?0:1)
+          r*.06*(1-t),seed+i*3+Math.floor(age*25),i%2?blue:violet,compact?0:1,1,compact)
       }
     }else{
+      if(heavy&&!compact){
+        inkSlash(c,x,cy,r*.92,a-.18,1,f.crit?gold:pal,sat((1-t)*1.5)*.78,.9,1)
+      }
       c.save()
       c.translate(x,cy)
       c.rotate(a-.41+.23*t)
       const speed=r*spread
-      const cut=[{x:-r*.9+.65*speed,y:r*.13},{x:speed*.35,y:0,w:1},
-        {x:r*.25+speed*1.08,y:-r*.08,w:0}]
-      ribbon(c,cut,r*.093*(1-t),pal.mid)
-      ribbon(c,cut,r*.049*(1-t),pal.light)
+      const cut=[{x:-r*.95+.65*speed,y:r*.14},{x:speed*.35,y:0,w:1},
+        {x:r*.28+speed*1.12,y:-r*.09,w:0}]
+      ribbon(c,cut,r*.11*(1-t),pal.mid)
+      ribbon(c,cut,r*.055*(1-t),pal.light)
       c.restore()
     }
-    shards(c,x,cy,r*1.58,t,pal,compact?3:heavy?10:6,seed+23,a,1.65,.19)
+    shards(c,x,cy,r*1.64,t,pal,compact?3:heavy?12:7,seed+23,a,1.65,.19)
   }
   c.restore()
   impact(c,x,cy,r,t,f.crit?gold:pal,seed,heavy,compact)
@@ -207,18 +211,31 @@ function feedback(c,cam,f,age,compact){
     case 'death':return shards(c,x,y-.69*u,u*1.46,t,gold,compact?6:15,seed,-Math.PI/2,4.73,.67)
     case 'spark':return shards(c,x,y-.83*u,u*f.radius*1.91,t,f.id==='s3'?gold:blue,compact?4:9,seed)
     case 'ring': // The trial ward has no player school.
+      shockwave(c,x,y,f.radius*u*(.72+.3*t),jade,sat((1-t)*1.4)*.8,TY,t)
       crescent(c,x,y,f.radius*u*(.75+.25*t),t*tau,tau,.11*u*(1-t),jade)
       return shards(c,x,y,f.radius*u,t,jade,16,seed,-Math.PI/2,3.6,.13)
     case 'heal':
     case 'level':{
       const r=f.radius*u
+      const pal=f.kind==='level'?gold:jade
       c.save()
-      c.globalAlpha*=sat((1-t)*2.4)
-      const color=f.kind==='level'?hot:cool
-      glyph(c,x,y,r*(.5+.6*t),t,color)
-      c.fillStyle=color
-      for(let j=0;j<12;j++){
-        c.fillRect(x+Math.sin(j*2.4)*r*.72,y-u*t*(1+Math.sin(j)*.48),2,u*.2)
+      c.globalAlpha*=sat((1-t)*2.2)
+      seal(c,x,y,r*(.58+.52*out(t)),t*1.6,pal,.85,TY)
+      shockwave(c,x,y,r*(.45+.95*out(t)),pal,sat((1-t)*1.6)*.75,TY,t)
+      // Upward luminous aura column
+      const col=c.createLinearGradient(x,y,x,y-u*2.8)
+      col.addColorStop(0,pal.edge+'77')
+      col.addColorStop(.45,pal.mid+'33')
+      col.addColorStop(1,pal.light+'00')
+      c.globalCompositeOperation='lighter'
+      c.fillStyle=col
+      c.fillRect(x-r*.55,y-u*2.8,r*1.1,u*2.8)
+      // Rising spirit-mote ribbons
+      for(let j=0;j<10;j++){
+        const ph=(t*1.4+j*.13)%1
+        const mx=x+Math.sin(j*2.4+t*4)*r*.68
+        const my=y-u*(.2+ph*2.2)
+        halo(c,mx,my,u*(.1+.08*(1-ph)),j%2?pal.light:pal.edge,1.8,sat((1-ph)*1.5)*.9)
       }
       c.restore()
     }

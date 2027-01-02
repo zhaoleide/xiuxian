@@ -35,25 +35,32 @@ export function bladeLight(c,x,y,u,h,g,pose){
     const t=g.time-h.actionStart-(skill(h.actionId)?.windup??.17)
     const glow=sat((t+.064)*16)*sat((.127-t)*14)
     let previous
-    c.strokeStyle=color.light
-    c.lineWidth=u*.016
     for(let i=0;i<arc.length;i++){
       const p=arc[i],k=i/(arc.length-1)
       const f=k*.55+.08
       p.ix=p.x+(p.hilt.x-p.x)*f;p.iy=p.y+(p.hilt.y-p.y)*f
       if(previous){
         const a=previous
-        c.globalAlpha=glow*k*.42
+        // Ink contrast backing under bright blade edge for crisp readability on stone/grass
+        c.globalCompositeOperation='source-over'
+        c.globalAlpha=glow*k*.36
+        c.strokeStyle=thunder?'#0b0520':'#031922'
+        c.lineWidth=u*.055
+        c.beginPath();c.moveTo(a.x,a.y);c.lineTo(p.x,p.y);c.stroke()
+        c.globalCompositeOperation='lighter'
+        c.globalAlpha=glow*k*.46
         c.fillStyle=color.mid
         c.beginPath();c.moveTo(a.x,a.y);c.lineTo(p.x,p.y)
         c.lineTo(p.ix,p.iy);c.lineTo(a.ix,a.iy);c.closePath();c.fill()
-        c.globalAlpha=glow*k*.91
+        c.globalAlpha=glow*k*.94
+        c.strokeStyle=color.light
+        c.lineWidth=u*.019
         c.beginPath();c.moveTo(a.x,a.y);c.lineTo(p.x,p.y);c.stroke()
       }
       previous=p
     }
     c.globalAlpha=1
-    halo(c,previous.x,previous.y,u*.31,color.edge,1,glow)
+    halo(c,previous.x,previous.y,u*.34,color.edge,1,glow)
   }else if(pose.weight>.05){
     const hand=projectJoint(pose,thunder?'FistL':'Tip',u)
     const tint=thunder?violet:jade,level=.83*pose.load+pose.reach
