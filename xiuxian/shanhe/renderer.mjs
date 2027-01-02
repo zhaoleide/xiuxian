@@ -1,7 +1,7 @@
 import {breeze,lantern,herbs} from './breeze.mjs'
 import {tracks} from './stage-light.mjs'
 import {createMotion} from './motion.mjs'
-import {loadArt,sprites} from './atlas.mjs'
+import {loadArt,sprites,variants} from './atlas.mjs'
 import {loadCharacters,actor,afterimages,departures} from './actors.mjs'
 import {landscape} from './landscape.mjs'
 import {trees,camera,project,unproject} from './scenery.mjs'
@@ -13,6 +13,32 @@ import {pixelCache} from './cells.mjs'
 import {backdrop,shadows} from './backdrop.mjs'
 import {halo,warmSpellArt} from './spell-light.mjs'
 import {warmBladeArt} from './sword-light.mjs'
+
+const SWAY_FLEX={willow:1.45,bamboo:1.5,palm:1.3,blossom:1.1,maple:1.05,ginkgo:1,broadleaf:.9,pine:.65,fir:.55}
+const TREE_TINTS=[null,'rgba(248,224,152,0.09)','rgba(42,78,96,0.09)']
+function treeHash(p){
+  let h=(Math.round((p.x||0)*13)*374761393+Math.round((p.y||0)*29)*668265263)|0
+  h=Math.imul(h^(h>>>13),1274126177)
+  return (h^(h>>>16))>>>0
+}
+function resolveSprite(p){
+  const list=variants[p.type]
+  return list?list[treeHash(p)%list.length]:p.type
+}
+function treeTint(p,isTree){
+  return isTree?((treeHash(p)>>>8)%3):0
+}
+function treeAspect(p,isTree){
+  return isTree?.95+((treeHash(p)>>>3)%11)*.01:1
+}
+function treeSway(p,t){
+  const sw=.68*Math.sin(1.35*t-.17*(p.x||0)+.06*(p.y||0))+.32*Math.sin(t*2.5+(p.y||0)*.28)
+  const flex=SWAY_FLEX[p.type]??.9
+  return {
+    shear:sw*.022*flex,
+    breath:1+.007*Math.sin(1.9*t+(p.x||0)*.37+(p.y||0)*.19)
+  }
+}
 
 // Pure deterministic camera kick on heavy strikes (weight>=2) and hero damage.
 // Strictly zero when no impact is active so static and walking frames stay exact.
@@ -46,59 +72,102 @@ function impactShake(g){
 }
 
 let clearance
-// Reuse a small scratch surface. Applying the feathered mask to the prop
-// itself preserves the terrain, body, spells and scenery already drawn.
-function clearView(c,draw,width,height,dx,dy,reveal){
+// Reuse a scratch surface sized in backing-store pixels. Applying the feathered
+// mask to the prop itself preserves terrain, body, spells and scenery underneath.
+function clearView(c,draw,width,height,dx,dy,reveal,dpr=1,sway=null){
   if(!reveal){draw(c,dx,dy);return}
+  const padX=sway?Math.ceil(Math.abs(sway.shear)*height)+6:0
+  const padY=sway?Math.ceil(Math.abs(sway.breath-1)*height)+6:0
+  const bx=Math.floor(dx-padX),by=Math.floor(dy-padY)
+  const boxW=Math.ceil(dx+width+padX)-bx,boxH=Math.ceil(dy+height+padY)-by
+  const cbw=Math.max(1,Math.ceil(boxW*dpr)),cbh=Math.max(1,Math.ceil(boxH*dpr))
   clearance??=document.createElement('canvas')
-  if(clearance.width<width||clearance.height<height){
-    clearance.width=Math.max(width,clearance.width)
-    clearance.height=Math.max(height,clearance.height)
+  if(clearance.width<cbw||clearance.height<cbh){
+    clearance.width=Math.max(cbw,clearance.width)
+    clearance.height=Math.max(cbh,clearance.height)
   }
   const q=clearance.getContext('2d')
-  q.clearRect(0,0,width,height)
-  draw(q,0,0)
+  q.setTransform(1,0,0,1,0,0)
+  q.clearRect(0,0,cbw,cbh)
+  q.setTransform(dpr,0,0,dpr,0,0)
+  q.imageSmoothingQuality=c.imageSmoothingQuality||'low'
+  draw(q,dx-bx,dy-by)
   const {x,y,r}=reveal
-  const fog=q.createRadialGradient(x-dx,y-dy,0,x-dx,y-dy,r)
+  const fog=q.createRadialGradient(x-bx,y-by,0,x-bx,y-by,r)
   fog.addColorStop(0,'rgba(0,0,0,.92)')
   fog.addColorStop(.39,'rgba(0,0,0,.82)')
   fog.addColorStop(1,'rgba(0,0,0,0)')
   q.save()
   q.globalCompositeOperation='destination-out'
-  q.fillStyle=fog;q.fillRect(0,0,width,height)
+  q.fillStyle=fog;q.fillRect(0,0,boxW,boxH)
   q.restore()
-  c.drawImage(clearance,0,0,width,height,dx,dy,width,height)
+  q.setTransform(1,0,0,1,0,0)
+  c.drawImage(clearance,0,0,cbw,cbh,bx,by,cbw/dpr,cbh/dpr)
 }
-const sceneryCells=pixelCache(6_500_000)
-function paintProp(ctx,art,p,x,y,w,height,reveal){
+const sceneryCells=pixelCache(14_000_000)
+function paintProp(ctx,art,p,x,y,w,height,reveal,dpr=1,sway=null){
+  const isTree=trees.has(p.type)
+  const spriteName=resolveSprite(p)
   const width=Math.max(1,Math.round(w)),h=Math.max(1,Math.round(height))
-  const {sheet,rect}=sprites[p.type]
+  const bw=Math.max(1,Math.round(width*dpr)),bh=Math.max(1,Math.round(h*dpr))
+  const tint=treeTint(p,isTree)
+  const base=p.solid?.86:.945
+  const {sheet,rect}=sprites[spriteName]
+  const dx=x-width/2,dy=y-h*base
   // Don't retain a gate larger than the entire viewport on maximum zoom.
-  if(width*h>1_750_000){
-    ctx.save()
-    if(reveal)ctx.globalAlpha=.32
-    if(p.flip){ctx.scale(-1,1);x=-x}
-    ctx.drawImage(art[sheet],...rect,x-w/2,y-height*(p.solid?.86:.945),w,height)
-    ctx.restore()
+  if(bw*bh>3_500_000){
+    const drawDirect=(targetCtx,ox,oy)=>{
+      targetCtx.save()
+      if(sway){
+        targetCtx.translate(ox+width/2,oy+h*base)
+        targetCtx.transform(1,0,-sway.shear,sway.breath,0,0)
+        if(p.flip)targetCtx.scale(-1,1)
+        targetCtx.drawImage(art[sheet],...rect,-w/2,-height*base,w,height)
+      }else{
+        if(p.flip){targetCtx.translate(ox+width/2,oy);targetCtx.scale(-1,1);targetCtx.drawImage(art[sheet],...rect,-w/2,0,w,height)}
+        else targetCtx.drawImage(art[sheet],...rect,ox,oy,w,height)
+      }
+      targetCtx.restore()
+    }
+    if(!reveal)drawDirect(ctx,dx,dy)
+    else clearView(ctx,drawDirect,width,h,dx,dy,reveal,dpr,sway)
     return
   }
-  const cell=sceneryCells(p.type+'/'+width+'/'+h+'/'+!!p.flip,()=>{
+  const cell=sceneryCells(spriteName+'/'+bw+'/'+bh+'/'+!!p.flip+'/'+tint,()=>{
     const tile=document.createElement('canvas')
-    tile.width=width;tile.height=h
+    tile.width=bw;tile.height=bh
     const q=tile.getContext('2d')
-    if(p.flip)q.setTransform(-1,0,0,1,width,0)
-    q.drawImage(art[sheet],...rect,0,0,width,h)
+    q.imageSmoothingQuality='high'
+    if(p.flip)q.setTransform(-1,0,0,1,bw,0)
+    q.drawImage(art[sheet],...rect,0,0,bw,bh)
+    if(tint>0){
+      q.setTransform(1,0,0,1,0,0)
+      q.globalCompositeOperation='source-atop'
+      q.fillStyle=TREE_TINTS[tint]
+      q.fillRect(0,0,bw,bh)
+    }
     return tile
   })
-  const dx=x-width/2,dy=y-h*(p.solid?.86:.945)
-  if(!reveal)ctx.drawImage(cell,dx,dy)
-  else clearView(ctx,(q,a,b)=>q.drawImage(cell,a,b),width,h,dx,dy,reveal)
+  const blitCell=(targetCtx,ox,oy)=>{
+    if(sway){
+      targetCtx.save()
+      targetCtx.translate(ox+width/2,oy+h*base)
+      targetCtx.transform(1,0,-sway.shear,sway.breath,0,0)
+      targetCtx.drawImage(cell,0,0,bw,bh,-width/2,-h*base,width,h)
+      targetCtx.restore()
+    }else{
+      targetCtx.drawImage(cell,0,0,bw,bh,ox,oy,width,h)
+    }
+  }
+  if(!reveal)blitCell(ctx,dx,dy)
+  else clearView(ctx,blitCell,width,h,dx,dy,reveal,dpr,sway)
 }
 export function drawObject(ctx,s,c,art,hero,t){
   const {p,x,y}=s,w=p.w*c.u
-  const rect=sprites[p.type].rect
-  const height=rect[3]*w/rect[2]
   const tree=trees.has(p.type)
+  const rect=sprites[resolveSprite(p)].rect
+  const height=rect[3]*w/rect[2]*treeAspect(p,tree)
+  const dpr=Math.max(1,c.dpr||1)
   // The broad scenery list also feeds lighting. Cull only the paint here,
   // allowing room for the leaves to stray beyond the edge of the crown.
   if(tree&&(x<-.75*w-2||x>c.w+.75*w+2||y<-.18*height-5||y>c.h+height+3))return false
@@ -111,8 +180,9 @@ export function drawObject(ctx,s,c,art,hero,t){
     lantern(ctx,art,p,x,y,w,height,t)
     return false
   }
-  paintProp(ctx,art,p,x,y,w,height,covers?{x:hero.x,y:cy,r}:null)
-  breeze(ctx,p,x,y,w,height,c.u,hero,t,tree)
+  const sway=tree?treeSway(p,t):null
+  paintProp(ctx,art,p,x,y,w,height,covers?{x:hero.x,y:cy,r}:null,dpr,sway)
+  breeze(ctx,p,x,y,w,height,c.u,hero,t,tree,sway?sway.shear:0)
   return covers&&Math.abs(x-hero.x)<w*.5
 }
 export async function createRenderer(canvas,progress=()=>{},initial='he'){
@@ -143,6 +213,7 @@ export async function createRenderer(canvas,progress=()=>{},initial='he'){
     ctx.setTransform(dpr,0,0,dpr,0,0)
 
     const c=cam=camera(g.map,view.focus,w,h,zoom)
+    c.dpr=dpr
     const [shx,shy]=impactShake(g)
     if(shx||shy){c.ox-=shx*c.u;c.oy-=shy*c.u*.62}
     const hero=project(c,g.hero)

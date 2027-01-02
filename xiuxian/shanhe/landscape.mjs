@@ -12,17 +12,79 @@ function canvas(w,h){
   c.width=w;c.height=h
   return c
 }
-function pattern(img,sx,sy,w,shade){
-  const cut=canvas(748,488),q=cut.getContext('2d')
-  q.drawImage(img,sx*768+10,sy*512+12,748,488,0,0,748,488)
-  if(shade){q.fillStyle=shade;q.fillRect(0,0,748,488)}
-  // Mirror the pair of edges so the pattern repeats without a hard seam.
-  const out=canvas(1496,976),c=out.getContext('2d')
-  for(const i of [-1,1])for(const j of [-1,1]){
-    c.setTransform(i,0,0,j,748,488);c.drawImage(cut,0,0)
+function bestShift(data,W,H,axis){
+  const lo=Math.floor((axis?H:W)*.34),hi=Math.floor((axis?H:W)*.66)
+  let best=Math.floor((axis?H:W)*.5),minErr=Infinity
+  const span=axis?W:H,step=Math.max(1,Math.floor(span/40))
+  for(let s=lo;s<=hi;s+=2){
+    let err=0
+    for(let k=0;k<span;k+=step){
+      const i1=(axis?0:k)*4+(axis?k:0)*W*4
+      const i2=(axis?s:k)*4+(axis?k:s)*W*4
+      const l1=data[i1]+data[i1+1]*2+data[i1+2]
+      const l2=data[i2]+data[i2+1]*2+data[i2+2]
+      err+=Math.abs(l1-l2)
+    }
+    if(err<minErr){minErr=err;best=s}
   }
-  const tile=c.createPattern(out,'repeat')
-  tile.setTransform(new DOMMatrix().scale(w/748,w/748))
+  return best
+}
+function seamlessCanvas(cut,W,H){
+  const q=cut.getContext('2d')
+  const img=q.getImageData?.(0,0,W,H)
+  if(!img?.data)return cut
+  const src=img.data
+  const shiftX=bestShift(src,W,H,0),shiftY=bestShift(src,W,H,1)
+  const bx=Math.min(104,Math.floor(shiftX*.6),Math.floor((W-shiftX)*.6))
+  const by=Math.min(68,Math.floor(shiftY*.6),Math.floor((H-shiftY)*.6))
+  const tmp=new Uint8ClampedArray(src.length)
+  // Horizontal toroidal cross-fade keeps the wrap seam continuous with zero mirror axis.
+  for(let y=0;y<H;y++){
+    const row=y*W*4
+    for(let x=0;x<W;x++){
+      const d=Math.min(x,W-1-x)
+      const dst=row+x*4
+      if(d>=bx){
+        tmp[dst]=src[dst];tmp[dst+1]=src[dst+1];tmp[dst+2]=src[dst+2];tmp[dst+3]=255
+      }else{
+        const wx=.5-.5*Math.cos(Math.PI*d/bx)
+        const si=row+((x+shiftX)%W)*4
+        tmp[dst]=src[si]+(src[dst]-src[si])*wx
+        tmp[dst+1]=src[si+1]+(src[dst+1]-src[si+1])*wx
+        tmp[dst+2]=src[si+2]+(src[dst+2]-src[si+2])*wx
+        tmp[dst+3]=255
+      }
+    }
+  }
+  // Vertical toroidal cross-fade + subtle periodic low-frequency brightness mottling.
+  const out=new Uint8ClampedArray(src.length)
+  for(let y=0;y<H;y++){
+    const d=Math.min(y,H-1-y)
+    const wy=d>=by?1:.5-.5*Math.cos(Math.PI*d/by)
+    const sy=(y+shiftY)%H
+    const cy1=Math.cos(TAU*y/H-.4),cy2=TAU*y/H
+    const row=y*W*4,srow=sy*W*4
+    for(let x=0;x<W;x++){
+      const dst=row+x*4,si=srow+x*4
+      const mod=1+.032*Math.sin(TAU*x/W+.7)*cy1+.018*Math.sin(TAU*2*x/W-cy2+1.9)
+      const r=wy===1?tmp[dst]:tmp[si]+(tmp[dst]-tmp[si])*wy
+      const g=wy===1?tmp[dst+1]:tmp[si+1]+(tmp[dst+1]-tmp[si+1])*wy
+      const b=wy===1?tmp[dst+2]:tmp[si+2]+(tmp[dst+2]-tmp[si+2])*wy
+      out[dst]=r*mod;out[dst+1]=g*mod;out[dst+2]=b*mod;out[dst+3]=255
+    }
+  }
+  img.data.set(out)
+  q.putImageData(img,0,0)
+  return cut
+}
+function pattern(img,sx,sy,w,shade){
+  const W=748,H=488
+  const cut=canvas(W,H),q=cut.getContext('2d')
+  q.drawImage(img,sx*768+10,sy*512+12,W,H,0,0,W,H)
+  if(shade){q.fillStyle=shade;q.fillRect(0,0,W,H)}
+  const seamless=seamlessCanvas(cut,W,H)
+  const tile=q.createPattern(seamless,'repeat')
+  tile.setTransform(new DOMMatrix().scale(w/W,w/W))
   return tile
 }
 function materials(img){
@@ -114,8 +176,8 @@ function verge(c,art,m,shape,x,y,river){
     }
   }
 }
-function groundBlock(m,art,t,ix,iy,objects){
-  const x=ix*CHUNK,y=iy*CHUNK,rs=38,rt=24,margin=2
+function groundBlock(m,art,t,ix,iy,objects,rs=48,rt=Math.round(rs*TY)){
+  const x=ix*CHUNK,y=iy*CHUNK,margin=2
   const block=canvas(CHUNK*rs+margin*2,CHUNK*rt+margin*2)
   const c=block.getContext('2d',{alpha:false})
   c.setTransform(rs,0,0,rt,margin-x*rs,margin-y*rt)
@@ -150,8 +212,27 @@ function groundBlock(m,art,t,ix,iy,objects){
   }
   for(const a of forts){
     c.fillStyle=t.stone;c.fillRect(a.x-a.w/2,a.y-a.h/2,a.w,a.h)
-    c.fillStyle='#2520253c'
-    for(let i=4;i<a.w-2;i+=5)c.fillRect(a.x-a.w/2+i,a.y-a.h/2,.06,a.h)
+    // Overlap radial weathering washes across neighbouring chunks to avoid edge seams.
+    for(let ax=ix-1;ax<=ix+1;ax++)for(let ay=iy-1;ay<=iy+1;ay++){
+      const rFort=rng(ax*131+ay*997+37)
+      for(let q=0;q<6;q++){
+        const px=(ax+rFort())*CHUNK,py=(ay+rFort())*CHUNK
+        const rad=3+rFort()*5.5
+        if(!near({x:px,y:py},rad))continue
+        if(Math.abs(px-a.x)>a.w/2+rad||Math.abs(py-a.y)>a.h/2+rad)continue
+        const edgeDist=Math.min(a.w/2-Math.abs(px-a.x),a.h/2-Math.abs(py-a.y))
+        const axisDist=Math.min(Math.abs(px-a.x),Math.abs(py-a.y))
+        if(edgeDist<11)wash(c,px,py,rad,'#26342048','#26342000')
+        else if(axisDist<12)wash(c,px,py,rad,'#dfccaa28','#dfccaa00')
+        else wash(c,px,py,rad,q%2?'#1c202326':'#c8b5901c','#00000000')
+      }
+    }
+    const rDot=rng(ix*193+iy*617+19)
+    for(let q=0;q<14;q++){
+      const px=x+rDot()*CHUNK,py=y+rDot()*CHUNK
+      if(Math.abs(px-a.x)>a.w/2-1||Math.abs(py-a.y)>a.h/2-1)continue
+      fillOval(c,px,py,.35+rDot()*.7,.22+rDot()*.45,q%3?'#23262022':'#d9caa81c')
+    }
   }
   for(const a of roads){
     stroke(c,a.points,a.w+1.1,'#9f875813')
@@ -169,7 +250,7 @@ function groundBlock(m,art,t,ix,iy,objects){
   for(const a of towns.filter(a=>a.style!=='city')){
     // Blend the village square into the approaches with an inner stone apron.
     fillOval(c,a.x,a.y,a.r*.56,a.r*.51,t.stone)
-    c.lineWidth=.08;c.strokeStyle='#dcc89b80';c.stroke()
+    c.lineWidth=.08;c.strokeStyle='#dcc89b44';c.stroke()
   }
   for(const a of m.camps)if(a.dense&&near(a,6))wash(c,a.x,a.y,6,'#bc854aab','#7c493400')
   if(m.mode!=='field')arenaGround(c,m,t)
@@ -200,7 +281,7 @@ function groundBlock(m,art,t,ix,iy,objects){
 export function landscape(art){
   const ground=materials(art.ground)
   const cache=new Map()
-  let map,capacity=96
+  let map,cachedRs=48,capacity=96
   function block(m,i,j){
     const k=j*1024+i
     let data=cache.get(k)
@@ -219,7 +300,9 @@ export function landscape(art){
   }
   function drawGround(ctx,c){
     const m=c.m
-    if(m!==map){map=m;cache.clear()}
+    const targetDpr=Math.min(Math.max(1,c.dpr||1),1.5)
+    const rs=Math.round(48*targetDpr),rt=Math.round(rs*TY)
+    if(m!==map||rs!==cachedRs){map=m;cachedRs=rs;cache.clear()}
     const {x0,x1,y0,y1}=area(c,16)
     capacity=Math.max(96,(x1-x0+3)*(y1-y0+1)+8)
     const items=[]
@@ -230,7 +313,7 @@ export function landscape(art){
         // A tree can protrude into view from an adjacent block. Keep its
         // world position, but wait until the floor itself is visible to paint.
         if(!b.canvas){
-          b.canvas=groundBlock(m,art,ground,x,y,b.details)
+          b.canvas=groundBlock(m,art,ground,x,y,b.details,rs,rt)
           b.details=null
         }
         ctx.drawImage(b.canvas,2,2,b.canvas.width-4,b.canvas.height-4,px-.36,py-.36,w+.72,h+.72)
@@ -244,6 +327,7 @@ export function landscape(art){
     if(!m||m!==map)return 0
     const start=typeof performance!=='undefined'?performance.now():Date.now()
     const {x0,x1,y0,y1}=area(c,16)
+    const rs=cachedRs,rt=Math.round(rs*TY)
     const w=c.u*CHUNK,h=w*TY
     const midX=(x0+x1)*.5+dirX*1.5,midY=(y0+y1)*.5+dirY*1.5
     const todo=[]
@@ -260,7 +344,7 @@ export function landscape(art){
       const [,x,y]=todo[i]
       const b=block(m,x,y)
       if(!b.canvas){
-        b.canvas=groundBlock(m,art,ground,x,y,b.details)
+        b.canvas=groundBlock(m,art,ground,x,y,b.details,rs,rt)
         b.details=null
         baked++
         if(baked>=1)break

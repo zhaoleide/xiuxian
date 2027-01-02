@@ -26,7 +26,7 @@ const rig='assets/qingzhou.glb'
 const mesh=await readFile('../assets/bridge.glb')
 const all=(await readdir('assets')).filter(n=>/\.(png|webp)$/.test(n)).sort()
 const images=createHash('sha256')
-for(const name of all)if(name.endsWith('.webp'))images.update(await readFile('assets/'+name))
+for(const name of all)images.update(await readFile('assets/'+name))
 const revision=images.digest('hex').slice(0,12)
 const result=await build({
   absWorkingDir:process.cwd(),entryPoints:['main.mjs'],bundle:true,write:false,format:'esm',target:'es2022',
@@ -46,7 +46,7 @@ for(const name of [...all,...common]){
   const dst=out+'/'+path
   let data
   if(path.endsWith('.webp')&&name.endsWith('.png')){
-    execFileSync('ffmpeg',['-v','error','-y','-i',src,'-c:v','libwebp','-q:v','92',dst])
+    execFileSync('ffmpeg',['-v','error','-y','-i',src,'-c:v','libwebp','-q:v','93',dst])
     data=await readFile(dst)
   }else{
     data=await readFile(src)

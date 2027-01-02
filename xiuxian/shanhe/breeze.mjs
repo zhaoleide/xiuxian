@@ -30,7 +30,7 @@ export function lantern(c,art,p,x,y,w,h,t){
   c.restore()
 }
 
-function foliage(c,p,x,y,w,h,t,sw){
+function foliage(c,p,x,y,w,h,t,sw,shear=0){
   const palette=deciduous[p.type]||pale,willow=p.type==='willow'
   const seed=p.x*15+p.y*.25
   const strands=willow?8:5
@@ -40,8 +40,8 @@ function foliage(c,p,x,y,w,h,t,sw){
   // towards their tips so the whole crown never swings like a sign.
   for(let i=0;i<strands;i++){
     const r=noise(seed+i*9)
-    const rootX=w*(i%2?1:-1)*(.12+r*.22)
     const rootY=-h*(.42+.34*noise(seed+i*12))
+    const rootX=w*(i%2?1:-1)*(.12+r*.22)-shear*rootY
     const extent=willow?.22:.082
     const len=h*extent*(.68+.52*r)
     const lean=sw*.17+.076*sin(3*t+seed+i)
@@ -122,10 +122,10 @@ function embers(c,x,y,u,t,scale){
   c.restore()
 }
 
-export function breeze(c,p,x,y,w,h,u,hero,t,tree){
+export function breeze(c,p,x,y,w,h,u,hero,t,tree,shear=0){
   const type=p.type
   const sw=wind(p,t)
-  if(tree)return foliage(c,p,x,y,w,h,t,sw)
+  if(tree)return foliage(c,p,x,y,w,h,t,sw,shear)
   if(herbs.has(type))return tuft(c,p,x,y,w,h,hero,t,sw)
   if(type==='fire')embers(c,x,y-h*.37,u,t,1.6)
   if(type==='smithy'){

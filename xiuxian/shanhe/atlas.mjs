@@ -4,14 +4,17 @@ function atlas(sheet,names,...rects){
   names.split(' ').forEach((name,i)=>sprites[name]={sheet,rect:rects[i]})
 }
 atlas('village','house smithy inn cottage shop pavilion',
-  [4,12,508,477],[517,33,507,442],[1045,0,491,494],
-  [15,538,485,434],[519,556,499,420],[1034,512,489,490])
+  [6,18,762,716],[776,50,760,663],[1568,0,736,741],
+  [22,807,728,651],[778,834,748,630],[1551,768,734,735])
 atlas('trees','willow blossom ginkgo pine bamboo broadleaf fir maple',
-  [6,11,376,469],[386,10,379,466],[768,11,382,468],[1152,13,380,466],
-  [6,514,374,496],[384,516,384,491],[768,510,357,499],[1126,520,403,485])
+  [9,16,564,704],[579,15,568,699],[1152,16,573,702],[1728,20,570,699],
+  [9,771,561,744],[576,774,576,736],[1152,765,536,748],[1689,780,604,728])
+atlas('trees_alt','willow2 blossom2 ginkgo2 pine2 broadleaf2 maple2',
+  [12,114,744,731],[780,206,744,547],[1642,12,555,936],
+  [14,972,740,936],[780,1158,744,564],[1548,1154,744,571])
 atlas('town','gate tower palace arch shopRed portal',
-  [0,22,567,454],[619,7,295,486],[1001,13,535,463],
-  [11,538,499,459],[516,584,498,404],[1033,514,476,481])
+  [6,72,1122,852],[1246,14,588,974],[1956,74,1102,847],
+  [22,1076,998,918],[1032,1168,996,808],[2066,1028,952,962])
 atlas('props','post sign wheel boat wagon well shrine banner basket stoneLight chest fire',
   [121,4,175,334],[464,4,222,328],[805,5,295,334],[1150,67,384,222],
   [9,390,375,243],[431,346,304,327],[834,341,257,338],[1209,339,319,342],
@@ -23,6 +26,15 @@ atlas('wild','cliff stones redCliff spire flower bush reeds wheat mushroom palm 
 atlas('frontier','sandHouse tent snowHome treeHome ship tea',
   [9,4,502,460],[515,8,506,446],[1033,49,497,401],
   [6,464,499,538],[505,466,516,520],[1030,468,497,519])
+
+export const variants={
+  willow:['willow','willow2'],
+  blossom:['blossom','blossom2'],
+  ginkgo:['ginkgo','ginkgo2'],
+  pine:['pine','pine2'],
+  broadleaf:['broadleaf','broadleaf2'],
+  maple:['maple','maple2'],
+}
 
 export const sheets=Array.from(new Set(Object.values(sprites).map(s=>s.sheet)))
 export async function loadImage(src){
